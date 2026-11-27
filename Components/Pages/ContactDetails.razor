@@ -1,0 +1,300 @@
+@page "/contacts/{Id:int}"
+@rendermode InteractiveServer
+@attribute [Authorize]
+
+@using System.Text.RegularExpressions
+@using DemoCrm.Models
+
+@inject ICrmService CrmService
+
+<PageTitle>Contact details</PageTitle>
+
+<div class="d-flex flex-wrap justify-content-between align-items-end mb-4 gap-2">
+    <div>
+        <h1 class="h3 mb-1">Contact details</h1>
+        <p class="text-muted mb-0">Profile and activity history.</p>
+    </div>
+    <a class="btn btn-outline-secondary btn-sm" href="/contacts">Back to contacts</a>
+</div>
+
+@if (isLoading)
+{
+    <div class="text-center py-5">
+        <div class="spinner-border text-primary" role="status">
+            <span class="visually-hidden">Loading contact...</span>
+        </div>
+    </div>
+}
+else if (contact is null)
+{
+    <div class="alert alert-warning">This contact could not be found. It may have been deleted.</div>
+}
+else
+{
+    <div class="row g-4">
+        <div class="col-12 col-lg-4">
+            <div class="card shadow-sm h-100">
+                <div class="card-header bg-white fw-semibold">Profile</div>
+                <div class="card-body">
+                    <div class="d-flex align-items-center gap-3 mb-4">
+                        <div class="rounded-circle bg-primary text-white d-flex align-items-center justify-content-center"
+                             style="width: 3.5rem; height: 3.5rem; font-size: 1.25rem;">
+                            @contact.FirstName.FirstOrDefault()@contact.LastName.FirstOrDefault()
+                        </div>
+                        <div>
+                            <div class="h5 mb-0">@contact.FirstName @contact.LastName</div>
+                            <div class="text-muted small">@(contact.JobTitle ?? "No job title")</div>
+                        </div>
+                    </div>
+
+                    <dl class="row mb-0 small">
+                        <dt class="col-sm-4 text-muted">Email</dt>
+                        <dd class="col-sm-8">
+                            @if (!string.IsNullOrWhiteSpace(contact.Email))
+                            {
+                                <a href="mailto:@contact.Email">@contact.Email</a>
+                            }
+                            else
+                            {
+                                <span class="text-muted">—</span>
+                            }
+                        </dd>
+                        <dt class="col-sm-4 text-muted">Phone</dt>
+                        <dd class="col-sm-8">@(contact.Phone ?? "—")</dd>
+                        <dt class="col-sm-4 text-muted">Company</dt>
+                        <dd class="col-sm-8">
+                            @if (contact.Company is not null)
+                            {
+                                <a href="/companies/@contact.Company.Id">@contact.Company.Name</a>
+                            }
+                            else
+                            {
+                                <span class="text-muted">—</span>
+                            }
+                        </dd>
+                        <dt class="col-sm-4 text-muted">Added</dt>
+                        <dd class="col-sm-8">@contact.CreatedAtUtc.ToString("dd MMM yyyy")</dd>
+                    </dl>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-12 col-lg-8">
+            <div class="card shadow-sm h-100">
+                <div class="card-header bg-white fw-semibold d-flex justify-content-between align-items-center">
+                    <span>Activity timeline</span>
+                    <span class="badge bg-secondary">@activities.Count @(activities.Count == 1 ? "entry" : "entries")</span>
+                </div>
+                <div class="card-body">
+                    @if (!string.IsNullOrWhiteSpace(errorMessage))
+                    {
+                        <div class="alert alert-danger" role="alert">@errorMessage</div>
+                    }
+
+                    <EditForm Model="activityForm" OnValidSubmit="SaveActivityAsync">
+                        <DataAnnotationsValidator />
+                        <ValidationSummary class="text-danger small" />
+
+                        <div class="row g-2">
+                            <div class="col-sm-3">
+                                <label class="form-label small" for="activity-type">Type</label>
+                                <select id="activity-type" class="form-select form-select-sm" @bind="activityForm.Type">
+                                    @foreach (var type in Enum.GetValues<ActivityType>())
+                                    {
+                                        <option value="@type">@SplitCamel(type.ToString())</option>
+                                    }
+                                </select>
+                            </div>
+                            <div class="col-sm-5">
+                                <label class="form-label small" for="activity-subject">Subject</label>
+                                <InputText id="activity-subject" class="form-control form-control-sm" @bind-Value="activityForm.Subject" />
+                                <ValidationMessage For="() => activityForm.Subject" class="text-danger small" />
+                            </div>
+                            <div class="col-sm-4">
+                                <label class="form-label small" for="activity-due">Due date</label>
+                                <InputDate id="activity-due" class="form-control form-control-sm" @bind-Value="activityForm.DueDate" />
+                            </div>
+                            <div class="col-12">
+                                <label class="form-label small" for="activity-notes">Notes</label>
+                                <InputTextArea id="activity-notes" class="form-control form-control-sm" rows="2" @bind-Value="activityForm.Notes" />
+                            </div>
+                        </div>
+                        <button class="btn btn-primary btn-sm mt-3" type="submit">Log activity</button>
+                    </EditForm>
+
+                    <hr class="my-4" />
+
+                    @if (activities.Count == 0)
+                    {
+                        <p class="text-muted text-center py-3 mb-0">No activities logged for this contact yet.</p>
+                    }
+                    else
+                    {
+                        <div class="timeline">
+                            @foreach (var activity in activities)
+                            {
+                                <div class="d-flex gap-3 pb-4" @key="activity.Id">
+                                    <div class="flex-shrink-0">
+                                        <span class="badge @TypeBadgeClass(activity.Type) rounded-circle p-2"
+                                              title="@SplitCamel(activity.Type.ToString())"
+                                              aria-hidden="true">@TypeIcon(activity.Type)</span>
+                                    </div>
+                                    <div class="flex-grow-1 border-bottom pb-3">
+                                        <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
+                                            <div>
+                                                <div class="fw-semibold @(activity.IsCompleted ? "text-decoration-line-through text-muted" : "")">
+                                                    @activity.Subject
+                                                </div>
+                                                <div class="small text-muted">
+                                                    <span class="badge bg-light text-dark border">@SplitCamel(activity.Type.ToString())</span>
+                                                    @if (activity.DueDate.HasValue)
+                                                    {
+                                                        <span class="ms-2">Due @activity.DueDate.Value.ToString("dd MMM yyyy")</span>
+                                                    }
+                                                    else
+                                                    {
+                                                        <span class="ms-2">No due date</span>
+                                                    }
+                                                </div>
+                                            </div>
+                                            <div class="d-flex align-items-center gap-2">
+                                                <div class="form-check form-switch mb-0">
+                                                    <input class="form-check-input"
+                                                           type="checkbox"
+                                                           id="activity-@activity.Id"
+                                                           checked="@activity.IsCompleted"
+                                                           @onchange="() => ToggleActivityAsync(activity)"
+                                                           aria-label="Toggle completion for @activity.Subject" />
+                                                    <label class="form-check-label small" for="activity-@activity.Id">
+                                                        @(activity.IsCompleted ? "Done" : "Open")
+                                                    </label>
+                                                </div>
+                                                @if (activityIdToDelete == activity.Id)
+                                                {
+                                                    <button class="btn btn-sm btn-danger" type="button" @onclick="() => DeleteActivityAsync(activity.Id)">Confirm</button>
+                                                    <button class="btn btn-sm btn-outline-secondary" type="button" @onclick="() => activityIdToDelete = null">Cancel</button>
+                                                }
+                                                else
+                                                {
+                                                    <button class="btn btn-sm btn-outline-danger" type="button" @onclick="() => activityIdToDelete = activity.Id">Delete</button>
+                                                }
+                                            </div>
+                                        </div>
+                                        @if (!string.IsNullOrWhiteSpace(activity.Notes))
+                                        {
+                                            <p class="small text-muted mt-2 mb-0">@activity.Notes</p>
+                                        }
+                                    </div>
+                                </div>
+                            }
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+
+    private Contact? contact;
+    private IReadOnlyList<Activity> activities = Array.Empty<Activity>();
+    private Activity activityForm = new();
+    private int? activityIdToDelete;
+    private bool isLoading = true;
+    private int loadedId;
+    private string? errorMessage;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (!isLoading && loadedId == Id)
+        {
+            return;
+        }
+
+        loadedId = Id;
+        isLoading = true;
+        contact = await CrmService.GetContactByIdAsync(Id);
+        if (contact is not null)
+        {
+            activities = await CrmService.GetActivitiesByContactIdAsync(Id);
+        }
+        isLoading = false;
+    }
+
+    private async Task SaveActivityAsync()
+    {
+        try
+        {
+            activityForm.ContactId = Id;
+            activityForm.CreatedAtUtc = DateTime.UtcNow;
+            await CrmService.CreateActivityAsync(activityForm);
+
+            activityForm = new Activity();
+            activityIdToDelete = null;
+            errorMessage = null;
+            await LoadActivitiesAsync();
+        }
+        catch
+        {
+            errorMessage = "Unable to log the activity. Please try again.";
+        }
+    }
+
+    private async Task ToggleActivityAsync(Activity activity)
+    {
+        try
+        {
+            await CrmService.ToggleActivityCompleteAsync(activity.Id);
+            await LoadActivitiesAsync();
+        }
+        catch
+        {
+            errorMessage = "Unable to update the activity. Please try again.";
+        }
+    }
+
+    private async Task DeleteActivityAsync(int id)
+    {
+        try
+        {
+            await CrmService.DeleteActivityAsync(id);
+        }
+        catch
+        {
+            errorMessage = "Unable to delete the activity. Please try again.";
+        }
+        finally
+        {
+            activityIdToDelete = null;
+        }
+
+        await LoadActivitiesAsync();
+    }
+
+    private async Task LoadActivitiesAsync()
+    {
+        activities = await CrmService.GetActivitiesByContactIdAsync(Id);
+    }
+
+    private static string SplitCamel(string value) =>
+        Regex.Replace(value, "(?<!^)([A-Z])", " $1");
+
+    private static string TypeIcon(ActivityType type) => type switch
+    {
+        ActivityType.Call => "📞",
+        ActivityType.Email => "✉️",
+        ActivityType.Meeting => "🤝",
+        _ => "📝"
+    };
+
+    private static string TypeBadgeClass(ActivityType type) => type switch
+    {
+        ActivityType.Call => "bg-primary",
+        ActivityType.Email => "bg-info text-dark",
+        ActivityType.Meeting => "bg-warning text-dark",
+        _ => "bg-secondary"
+    };
+}

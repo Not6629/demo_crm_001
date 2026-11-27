@@ -1,0 +1,332 @@
+@page "/companies"
+@rendermode InteractiveServer
+@attribute [Authorize]
+
+@using DemoCrm.Models
+
+@inject ICrmService CrmService
+
+<PageTitle>Companies</PageTitle>
+
+<div class="d-flex flex-wrap justify-content-between align-items-end mb-4 gap-2">
+    <div>
+        <h1 class="h3 mb-1">Companies</h1>
+        <p class="text-muted mb-0">Manage customer and prospect organisations.</p>
+    </div>
+    <div class="d-flex gap-2">
+        <a class="btn btn-outline-secondary btn-sm" href="/api/export/companies.csv" download>
+            <span aria-hidden="true">↓</span> Export CSV
+        </a>
+        <button class="btn btn-primary btn-sm" type="button" @onclick="StartCreate">
+            <span aria-hidden="true">＋</span> New Company
+        </button>
+    </div>
+</div>
+
+@if (!string.IsNullOrWhiteSpace(errorMessage))
+{
+    <div class="alert alert-danger" role="alert">@errorMessage</div>
+}
+
+@if (showForm)
+{
+    <div class="card shadow-sm mb-4">
+        <div class="card-header bg-white fw-semibold d-flex justify-content-between align-items-center">
+            <span>@(editingId.HasValue ? "Edit company" : "New company")</span>
+            <button type="button" class="btn-close" aria-label="Close form" @onclick="CancelForm"></button>
+        </div>
+        <div class="card-body">
+            <EditForm Model="companyForm" OnValidSubmit="SaveCompanyAsync">
+                <DataAnnotationsValidator />
+                <ValidationSummary class="text-danger small" />
+
+                <div class="row g-3">
+                    <div class="col-md-6">
+                        <label class="form-label" for="company-name">Company name</label>
+                        <InputText id="company-name" class="form-control" @bind-Value="companyForm.Name" />
+                        <ValidationMessage For="() => companyForm.Name" class="text-danger small" />
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label" for="company-industry">Industry</label>
+                        <InputText id="company-industry" class="form-control" @bind-Value="companyForm.Industry" />
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label" for="company-phone">Phone</label>
+                        <InputText id="company-phone" class="form-control" @bind-Value="companyForm.Phone" />
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label" for="company-website">Website</label>
+                        <InputText id="company-website" class="form-control" @bind-Value="companyForm.Website" />
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label" for="company-address">Address</label>
+                        <InputTextArea id="company-address" class="form-control" rows="2" @bind-Value="companyForm.Address" />
+                    </div>
+                </div>
+
+                <div class="d-flex gap-2 mt-4">
+                    <button class="btn btn-primary btn-sm" type="submit">@(editingId.HasValue ? "Save changes" : "Create company")</button>
+                    <button class="btn btn-outline-secondary btn-sm" type="button" @onclick="CancelForm">Cancel</button>
+                </div>
+            </EditForm>
+        </div>
+    </div>
+}
+
+<div class="card shadow-sm">
+    <div class="card-header bg-white d-flex flex-wrap justify-content-between align-items-center gap-2 py-3">
+        <div class="input-group" style="max-width: 28rem;">
+            <span class="input-group-text" aria-hidden="true">&#128269;</span>
+            <input class="form-control"
+                   type="search"
+                   value="@searchText"
+                   placeholder="Search by company name or industry..."
+                   aria-label="Search companies"
+                   @oninput="OnSearchInput" />
+        </div>
+        <span class="text-muted small">@companyPage.TotalCount @(companyPage.TotalCount == 1 ? "company" : "companies")</span>
+    </div>
+
+    <div class="table-responsive">
+        <table class="table table-hover mb-0 align-middle">
+            <thead class="table-light">
+                <tr>
+                    <th>Company Name</th>
+                    <th>Industry</th>
+                    <th>Phone</th>
+                    <th>Website</th>
+                    <th class="text-center">Contacts</th>
+                    <th class="text-end">Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                @if (companyPage.Items.Count == 0)
+                {
+                    <tr>
+                        <td colspan="6" class="text-center text-muted py-4">
+                            @(isLoading ? "Loading companies..." : "No companies found.")
+                        </td>
+                    </tr>
+                }
+                else
+                {
+                    @foreach (var company in companyPage.Items)
+                    {
+                        <tr @key="company.Id">
+                            <td>
+                                <a class="fw-semibold link-primary" href="/companies/@company.Id">@company.Name</a>
+                            </td>
+                            <td>@(company.Industry ?? "—")</td>
+                            <td>@(company.Phone ?? "—")</td>
+                            <td>
+                                @if (!string.IsNullOrWhiteSpace(company.Website))
+                                {
+                                    <a href="@company.Website" target="_blank" rel="noopener noreferrer">@company.Website</a>
+                                }
+                                else
+                                {
+                                    <span class="text-muted">—</span>
+                                }
+                            </td>
+                            <td class="text-center">
+                                <span class="badge bg-light text-dark border">@company.Contacts.Count</span>
+                            </td>
+                            <td class="text-end text-nowrap">
+                                @if (companyIdToDelete == company.Id)
+                                {
+                                    <span class="small text-danger me-2">Delete this company?</span>
+                                    <button class="btn btn-sm btn-danger" type="button" @onclick="() => DeleteCompanyAsync(company.Id)">Confirm</button>
+                                    <button class="btn btn-sm btn-outline-secondary" type="button" @onclick="() => companyIdToDelete = null">Cancel</button>
+                                }
+                                else
+                                {
+                                    <button class="btn btn-sm btn-outline-primary" type="button" @onclick="() => StartEdit(company)">Edit</button>
+                                    <button class="btn btn-sm btn-outline-danger" type="button" @onclick="() => companyIdToDelete = company.Id">Delete</button>
+                                }
+                            </td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+    </div>
+
+    <div class="card-footer bg-white d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <span class="text-muted small">
+            @if (companyPage.TotalCount == 0)
+            {
+                <text>No companies to display</text>
+            }
+            else
+            {
+                <text>Showing @((companyPage.Page - 1) * companyPage.PageSize + 1)–@(((companyPage.Page - 1) * companyPage.PageSize) + companyPage.Items.Count) of @companyPage.TotalCount</text>
+            }
+        </span>
+        <div class="btn-group btn-group-sm" role="group" aria-label="Company pagination">
+            <button class="btn btn-outline-secondary" type="button"
+                    disabled="@(!companyPage.HasPrevious)" @onclick="PreviousPageAsync">Previous</button>
+            <span class="btn btn-light disabled">Page @companyPage.Page of @(companyPage.TotalPages == 0 ? 1 : companyPage.TotalPages)</span>
+            <button class="btn btn-outline-secondary" type="button"
+                    disabled="@(!companyPage.HasNext)" @onclick="NextPageAsync">Next</button>
+        </div>
+    </div>
+</div>
+
+@code {
+    private const int PageSize = 20;
+
+    private PagedResult<Company> companyPage = new();
+    private int currentPage = 1;
+    private string searchText = string.Empty;
+    private Company companyForm = new();
+    private int? editingId;
+    private int? companyIdToDelete;
+    private bool showForm;
+    private bool isLoading = true;
+    private string? errorMessage;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadCompaniesAsync();
+    }
+
+    private async Task OnSearchInput(ChangeEventArgs args)
+    {
+        searchText = args.Value?.ToString() ?? string.Empty;
+        currentPage = 1;
+        companyIdToDelete = null;
+        await LoadCompaniesAsync();
+    }
+
+    private async Task LoadCompaniesAsync()
+    {
+        try
+        {
+            companyPage = await CrmService.GetCompaniesPageAsync(searchText, currentPage, PageSize);
+            currentPage = companyPage.Page;
+
+            // Deleting the last row on a page should fall back to the previous page.
+            if (companyPage.Items.Count == 0 && currentPage > 1)
+            {
+                currentPage--;
+                companyPage = await CrmService.GetCompaniesPageAsync(searchText, currentPage, PageSize);
+            }
+        }
+        catch
+        {
+            errorMessage = "Unable to load companies. Please try again.";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task PreviousPageAsync()
+    {
+        if (currentPage <= 1)
+        {
+            return;
+        }
+
+        currentPage--;
+        companyIdToDelete = null;
+        await LoadCompaniesAsync();
+    }
+
+    private async Task NextPageAsync()
+    {
+        if (currentPage >= companyPage.TotalPages)
+        {
+            return;
+        }
+
+        currentPage++;
+        companyIdToDelete = null;
+        await LoadCompaniesAsync();
+    }
+
+    private void StartCreate()
+    {
+        editingId = null;
+        companyForm = new Company();
+        companyIdToDelete = null;
+        errorMessage = null;
+        showForm = true;
+    }
+
+    private void StartEdit(Company company)
+    {
+        // Copy into a fresh model so cancelling never mutates the table row.
+        editingId = company.Id;
+        companyForm = new Company
+        {
+            Id = company.Id,
+            Name = company.Name,
+            Industry = company.Industry,
+            Website = company.Website,
+            Phone = company.Phone,
+            Address = company.Address,
+            CreatedAtUtc = company.CreatedAtUtc
+        };
+        companyIdToDelete = null;
+        errorMessage = null;
+        showForm = true;
+    }
+
+    private void CancelForm()
+    {
+        showForm = false;
+        companyForm = new Company();
+        editingId = null;
+    }
+
+    private async Task SaveCompanyAsync()
+    {
+        try
+        {
+            if (editingId.HasValue)
+            {
+                var updated = await CrmService.UpdateCompanyAsync(companyForm);
+                if (updated is null)
+                {
+                    errorMessage = "This company no longer exists.";
+                    return;
+                }
+            }
+            else
+            {
+                companyForm.CreatedAtUtc = DateTime.UtcNow;
+                await CrmService.CreateCompanyAsync(companyForm);
+            }
+
+            showForm = false;
+            companyForm = new Company();
+            editingId = null;
+            errorMessage = null;
+            await LoadCompaniesAsync();
+        }
+        catch
+        {
+            errorMessage = "Unable to save the company. Please try again.";
+        }
+    }
+
+    private async Task DeleteCompanyAsync(int id)
+    {
+        try
+        {
+            await CrmService.DeleteCompanyAsync(id);
+        }
+        catch
+        {
+            errorMessage = "Unable to delete the company. Please try again.";
+        }
+        finally
+        {
+            companyIdToDelete = null;
+        }
+
+        await LoadCompaniesAsync();
+    }
+}

@@ -1,0 +1,23 @@
+﻿@inherits LayoutComponentBase
+
+<div class="min-vh-100 bg-light">
+    <NavMenu />
+    <div class="bg-white border-bottom shadow-sm">
+        <div class="container-fluid d-flex justify-content-end py-1 px-3 px-lg-4">
+            <AuthorizeView>
+                <Authorized>
+                    <CrmAlertsBell @rendermode="InteractiveServer" />
+                </Authorized>
+            </AuthorizeView>
+        </div>
+    </div>
+    <main class="container-fluid py-4 px-3 px-lg-4">
+        @Body
+    </main>
+</div>
+
+<div id="blazor-error-ui">
+    An unhandled error has occurred.
+    <a href="" class="reload">Reload</a>
+    <a class="dismiss">🗙</a>
+</div>

@@ -1,0 +1,411 @@
+@page "/users"
+@rendermode InteractiveServer
+@attribute [Authorize(Policy = "AdminOnly")]
+
+@using System.ComponentModel.DataAnnotations
+@using System.Security.Claims
+@using DemoCrm.Data
+@using DemoCrm.Models
+@using Microsoft.AspNetCore.Identity
+@using Microsoft.EntityFrameworkCore
+
+@inject ApplicationDbContext Db
+@inject AuthenticationStateProvider AuthenticationStateProvider
+@inject PasswordHasher<AppUser> PasswordHasher
+@inject NavigationManager NavigationManager
+
+<PageTitle>Team Management</PageTitle>
+
+<div class="d-flex flex-wrap justify-content-between align-items-end mb-4 gap-2">
+    <div>
+        <h1 class="h3 mb-1">Team Management</h1>
+        <p class="text-muted mb-0">Manage user accounts and roles for your CRM team.</p>
+    </div>
+    <button class="btn btn-primary btn-sm" type="button" @onclick="StartCreate">
+        <span aria-hidden="true">＋</span> New Team Member
+    </button>
+</div>
+
+@if (!string.IsNullOrWhiteSpace(errorMessage))
+{
+    <div class="alert alert-danger" role="alert">@errorMessage</div>
+}
+@if (!string.IsNullOrWhiteSpace(successMessage))
+{
+    <div class="alert alert-success" role="alert">@successMessage</div>
+}
+
+@if (showCreateForm)
+{
+    <div class="card shadow-sm mb-4">
+        <div class="card-header bg-white fw-semibold d-flex justify-content-between align-items-center py-3">
+            <span>New team member</span>
+            <button type="button" class="btn-close" aria-label="Close form" @onclick="CancelCreate"></button>
+        </div>
+        <div class="card-body">
+            <EditForm Model="createModel" OnValidSubmit="CreateUserAsync">
+                <DataAnnotationsValidator />
+                <ValidationSummary class="text-danger small" />
+
+                <div class="row g-3">
+                    <div class="col-md-6">
+                        <label class="form-label" for="new-full-name">Full name</label>
+                        <InputText id="new-full-name" class="form-control" @bind-Value="createModel.FullName" />
+                        <ValidationMessage For="() => createModel.FullName" class="text-danger small" />
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label" for="new-email">Email</label>
+                        <InputText id="new-email" class="form-control" @bind-Value="createModel.Email" />
+                        <ValidationMessage For="() => createModel.Email" class="text-danger small" />
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label" for="new-job-title">Job title</label>
+                        <InputText id="new-job-title" class="form-control" @bind-Value="createModel.JobTitle" />
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label" for="new-password">Temporary password</label>
+                        <InputText id="new-password" class="form-control" type="password" @bind-Value="createModel.Password" />
+                        <ValidationMessage For="() => createModel.Password" class="text-danger small" />
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label" for="new-role">Role</label>
+                        <InputSelect id="new-role" class="form-select" @bind-Value="createModel.Role">
+                            <option value="@UserRole.SalesRep">SalesRep</option>
+                            <option value="@UserRole.Admin">Admin</option>
+                        </InputSelect>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label" for="new-quota">Monthly sales quota</label>
+                        <InputNumber id="new-quota" class="form-control" @bind-Value="createModel.MonthlySalesQuota" step="0.01" min="0" />
+                        <ValidationMessage For="() => createModel.MonthlySalesQuota" class="text-danger small" />
+                    </div>
+                </div>
+
+                <div class="d-flex gap-2 mt-4">
+                    <button class="btn btn-primary btn-sm" type="submit" disabled="@isSaving">Create team member</button>
+                    <button class="btn btn-outline-secondary btn-sm" type="button" @onclick="CancelCreate">Cancel</button>
+                </div>
+            </EditForm>
+        </div>
+    </div>
+}
+
+<div class="card shadow-sm">
+    <div class="card-header bg-white d-flex flex-wrap justify-content-between align-items-center gap-2 py-3">
+        <h2 class="h6 mb-0">Registered users</h2>
+        <span class="text-muted small">@users.Count @(users.Count == 1 ? "user" : "users")</span>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-hover mb-0 align-middle">
+            <thead class="table-light">
+                <tr>
+                    <th>Name</th>
+                    <th>Email</th>
+                    <th>Job Title</th>
+                    <th>Role</th>
+                    <th>Monthly Quota</th>
+                    <th>Created</th>
+                    <th class="text-end">Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                @if (isLoading)
+                {
+                    <tr><td colspan="7" class="text-center text-muted py-4">Loading users...</td></tr>
+                }
+                else if (users.Count == 0)
+                {
+                    <tr><td colspan="7" class="text-center text-muted py-4">No users found.</td></tr>
+                }
+                else
+                {
+                    @foreach (var user in users)
+                    {
+                        <tr @key="user.Id">
+                            <td class="fw-semibold">
+                                @user.FullName
+                                @if (user.Id == currentUserId)
+                                {
+                                    <span class="badge bg-info text-dark ms-1">You</span>
+                                }
+                            </td>
+                            <td>@user.Email</td>
+                            <td>@(user.JobTitle ?? "—")</td>
+                            <td>
+                                <span class="badge @(user.Role == UserRole.Admin ? "bg-danger" : "bg-secondary")">
+                                    @user.Role
+                                </span>
+                            </td>
+                            <td>@FormatMoney(user.MonthlySalesQuota)</td>
+                            <td>@user.CreatedAtUtc.ToString("yyyy-MM-dd")</td>
+                            <td class="text-end text-nowrap">
+                                @if (userIdToDelete == user.Id)
+                                {
+                                    <span class="small text-danger me-2">Delete @user.FullName?</span>
+                                    <button class="btn btn-sm btn-danger" type="button" @onclick="() => DeleteUserAsync(user.Id)">Confirm</button>
+                                    <button class="btn btn-sm btn-outline-secondary" type="button" @onclick="() => userIdToDelete = null">Cancel</button>
+                                }
+                                else if (editingQuotaUserId == user.Id)
+                                {
+                                    <input class="form-control form-control-sm d-inline-block w-auto"
+                                           style="max-width: 9rem;"
+                                           type="number"
+                                           min="0"
+                                           step="0.01"
+                                           aria-label="Monthly sales quota"
+                                           @bind="quotaEditValue"
+                                           @bind:event="oninput" />
+                                    <button class="btn btn-sm btn-primary" type="button"
+                                            @onclick="() => SaveQuotaAsync(user.Id)">Save</button>
+                                    <button class="btn btn-sm btn-outline-secondary" type="button"
+                                            @onclick="CancelQuotaEdit">Cancel</button>
+                                }
+                                else
+                                {
+                                    @if (user.Id == currentUserId)
+                                    {
+                                        <span class="text-muted small me-1">Current account</span>
+                                    }
+                                    else
+                                    {
+                                        <button class="btn btn-sm btn-outline-primary" type="button"
+                                                @onclick="() => ToggleRoleAsync(user.Id)">
+                                            @(user.Role == UserRole.Admin ? "Demote to SalesRep" : "Promote to Admin")
+                                        </button>
+                                        <button class="btn btn-sm btn-outline-danger" type="button"
+                                                @onclick="() => userIdToDelete = user.Id">
+                                            Delete
+                                        </button>
+                                    }
+                                    <button class="btn btn-sm btn-outline-primary" type="button"
+                                            @onclick="() => StartEditQuota(user)">Edit quota</button>
+                                }
+                            </td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+@code {
+    private List<AppUser> users = new();
+    private int currentUserId;
+    private bool isLoading = true;
+    private bool isSaving;
+    private bool showCreateForm;
+    private int? userIdToDelete;
+    private int? editingQuotaUserId;
+    private decimal quotaEditValue;
+    private string? errorMessage;
+    private string? successMessage;
+    private CreateUserModel createModel = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+        var userIdValue = authState.User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+
+        if (!int.TryParse(userIdValue, out currentUserId))
+        {
+            NavigationManager.NavigateTo("/login");
+            return;
+        }
+
+        await LoadUsersAsync();
+    }
+
+    private async Task LoadUsersAsync()
+    {
+        users = await Db.Users
+            .AsNoTracking()
+            .OrderBy(u => u.Id)
+            .ToListAsync();
+        isLoading = false;
+    }
+
+    private void StartCreate()
+    {
+        errorMessage = null;
+        successMessage = null;
+        createModel = new CreateUserModel();
+        showCreateForm = true;
+    }
+
+    private void CancelCreate()
+    {
+        showCreateForm = false;
+        createModel = new CreateUserModel();
+    }
+
+    private async Task CreateUserAsync()
+    {
+        errorMessage = null;
+        successMessage = null;
+        isSaving = true;
+
+        try
+        {
+            var email = createModel.Email.Trim().ToLowerInvariant();
+            if (await Db.Users.AnyAsync(u => u.Email == email))
+            {
+                errorMessage = "A user with that email address already exists.";
+                return;
+            }
+
+            var user = new AppUser
+            {
+                FullName = createModel.FullName.Trim(),
+                Email = email,
+                Role = createModel.Role,
+                JobTitle = string.IsNullOrWhiteSpace(createModel.JobTitle)
+                    ? null
+                    : createModel.JobTitle.Trim(),
+                MonthlySalesQuota = createModel.MonthlySalesQuota,
+                CreatedAtUtc = DateTime.UtcNow
+            };
+            user.PasswordHash = PasswordHasher.HashPassword(user, createModel.Password);
+
+            Db.Users.Add(user);
+            await Db.SaveChangesAsync();
+
+            showCreateForm = false;
+            createModel = new CreateUserModel();
+            successMessage = $"Created {user.FullName} as {user.Role}.";
+            await LoadUsersAsync();
+        }
+        catch (DbUpdateException)
+        {
+            errorMessage = "The team member could not be created. Please try again.";
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+
+    private async Task ToggleRoleAsync(int userId)
+    {
+        if (userId == currentUserId)
+        {
+            errorMessage = "You cannot change your own role.";
+            return;
+        }
+
+        errorMessage = null;
+        successMessage = null;
+
+        var user = await Db.Users.FindAsync(userId);
+        if (user is null)
+        {
+            errorMessage = "That user no longer exists.";
+            await LoadUsersAsync();
+            return;
+        }
+
+        user.Role = user.Role == UserRole.Admin ? UserRole.SalesRep : UserRole.Admin;
+        await Db.SaveChangesAsync();
+
+        successMessage = $"{user.FullName} is now {user.Role}.";
+        await LoadUsersAsync();
+    }
+
+    private void StartEditQuota(AppUser user)
+    {
+        editingQuotaUserId = user.Id;
+        quotaEditValue = user.MonthlySalesQuota;
+        errorMessage = null;
+        successMessage = null;
+    }
+
+    private void CancelQuotaEdit()
+    {
+        editingQuotaUserId = null;
+        quotaEditValue = 0m;
+    }
+
+    private async Task SaveQuotaAsync(int userId)
+    {
+        if (quotaEditValue < 0m)
+        {
+            errorMessage = "The monthly sales quota cannot be negative.";
+            return;
+        }
+
+        errorMessage = null;
+        successMessage = null;
+
+        var user = await Db.Users.FindAsync(userId);
+        if (user is null)
+        {
+            errorMessage = "That user no longer exists.";
+            CancelQuotaEdit();
+            await LoadUsersAsync();
+            return;
+        }
+
+        user.MonthlySalesQuota = Math.Round(quotaEditValue, 2);
+        await Db.SaveChangesAsync();
+
+        CancelQuotaEdit();
+        successMessage = $"Monthly quota for {user.FullName} updated to {FormatMoney(user.MonthlySalesQuota)}.";
+        await LoadUsersAsync();
+    }
+
+    private async Task DeleteUserAsync(int userId)
+    {
+        // A signed-in admin must never be able to delete their own account here.
+        if (userId == currentUserId)
+        {
+            errorMessage = "You cannot delete your own account.";
+            userIdToDelete = null;
+            return;
+        }
+
+        errorMessage = null;
+        successMessage = null;
+
+        var user = await Db.Users.FindAsync(userId);
+        if (user is null)
+        {
+            userIdToDelete = null;
+            await LoadUsersAsync();
+            return;
+        }
+
+        Db.Users.Remove(user);
+        await Db.SaveChangesAsync();
+
+        userIdToDelete = null;
+        successMessage = $"Deleted {user.FullName}.";
+        await LoadUsersAsync();
+    }
+
+    private static string FormatMoney(decimal value) => value.ToString("C2");
+
+    private sealed class CreateUserModel
+    {
+        [Required]
+        [MaxLength(100)]
+        public string FullName { get; set; } = string.Empty;
+
+        [Required]
+        [EmailAddress]
+        [MaxLength(256)]
+        public string Email { get; set; } = string.Empty;
+
+        [MaxLength(100)]
+        public string? JobTitle { get; set; }
+
+        [Required]
+        [MinLength(6)]
+        [MaxLength(100)]
+        public string Password { get; set; } = string.Empty;
+
+        public UserRole Role { get; set; } = UserRole.SalesRep;
+
+        [Range(0, 1_000_000_000)]
+        public decimal MonthlySalesQuota { get; set; } = 50000m;
+    }
+}

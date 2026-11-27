@@ -1,0 +1,41 @@
+@page "/login"
+
+@using Microsoft.AspNetCore.Components
+
+<PageTitle>Sign in</PageTitle>
+
+<div class="row justify-content-center">
+    <div class="col-12 col-md-7 col-lg-5">
+        <div class="card shadow-sm mt-5">
+            <div class="card-body p-4">
+                <h1 class="h4 mb-3">Sign in to Demo CRM</h1>
+
+                @if (Error == true)
+                {
+                    <div class="alert alert-danger" role="alert">Invalid email or password.</div>
+                }
+
+                <form method="post" action="/account/login">
+                    <div class="mb-3">
+                        <label class="form-label" for="login-email">Email</label>
+                        <input id="login-email" name="Email" type="email" class="form-control" required />
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label" for="login-password">Password</label>
+                        <input id="login-password" name="Password" type="password" class="form-control" required />
+                    </div>
+                    <button class="btn btn-primary w-100" type="submit">Sign in</button>
+                </form>
+
+                <div class="mt-3 text-center small text-muted">
+                    Don't have an account? <a href="/register">Register</a>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+@code {
+    [SupplyParameterFromQuery]
+    public bool? Error { get; set; }
+}

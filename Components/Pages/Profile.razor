@@ -1,0 +1,281 @@
+@page "/profile"
+@rendermode InteractiveServer
+@attribute [Authorize]
+
+@using System.ComponentModel.DataAnnotations
+@using System.Security.Claims
+@using DemoCrm.Data
+@using DemoCrm.Models
+@using Microsoft.AspNetCore.Identity
+@using Microsoft.EntityFrameworkCore
+
+@inject ApplicationDbContext Db
+@inject AuthenticationStateProvider AuthenticationStateProvider
+@inject PasswordHasher<AppUser> PasswordHasher
+
+<PageTitle>My Profile</PageTitle>
+
+<div class="row justify-content-center">
+    <div class="col-12 col-lg-8">
+        <div class="d-flex flex-wrap justify-content-between align-items-end mb-4 gap-2">
+            <div>
+                <h1 class="h3 mb-1">My Profile</h1>
+                <p class="text-muted mb-0">Update your personal details and password.</p>
+            </div>
+            @if (currentUser is not null)
+            {
+                <span class="badge bg-light text-dark border align-self-center">
+                    @currentUser.Role
+                </span>
+            }
+        </div>
+
+        @if (!string.IsNullOrWhiteSpace(errorMessage))
+        {
+            <div class="alert alert-danger" role="alert">@errorMessage</div>
+        }
+        @if (!string.IsNullOrWhiteSpace(successMessage))
+        {
+            <div class="alert alert-success" role="alert">@successMessage</div>
+        }
+
+        @if (isLoading)
+        {
+            <div class="card shadow-sm">
+                <div class="card-body text-muted">Loading profile...</div>
+            </div>
+        }
+        else if (currentUser is null)
+        {
+            <div class="alert alert-warning" role="alert">
+                Your account could not be found. Please sign out and sign in again.
+            </div>
+        }
+        else
+        {
+            <div class="card shadow-sm mb-4">
+                <div class="card-header bg-white fw-semibold py-3">Personal details</div>
+                <div class="card-body">
+                    <EditForm Model="profileModel" OnValidSubmit="SaveProfileAsync">
+                        <DataAnnotationsValidator />
+                        <ValidationSummary class="text-danger small" />
+
+                        <div class="row g-3">
+                            <div class="col-md-6">
+                                <label class="form-label" for="profile-full-name">Full name</label>
+                                <InputText id="profile-full-name" class="form-control" @bind-Value="profileModel.FullName" />
+                                <ValidationMessage For="() => profileModel.FullName" class="text-danger small" />
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label" for="profile-job-title">Job title</label>
+                                <InputText id="profile-job-title" class="form-control" @bind-Value="profileModel.JobTitle" />
+                                <ValidationMessage For="() => profileModel.JobTitle" class="text-danger small" />
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label" for="profile-email">Email</label>
+                                <input id="profile-email" class="form-control" type="email" value="@currentUser.Email" readonly />
+                                <div class="form-text">Your email address cannot be changed here.</div>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label" for="profile-quota">Monthly sales quota</label>
+                                <input id="profile-quota" class="form-control" type="text"
+                                       value="@FormatMoney(currentUser.MonthlySalesQuota)" readonly />
+                                <div class="form-text">An administrator sets this on the Team Management page.</div>
+                            </div>
+                        </div>
+
+                        <div class="mt-4">
+                            <button class="btn btn-primary btn-sm" type="submit" disabled="@isSaving">Save details</button>
+                        </div>
+                    </EditForm>
+                </div>
+            </div>
+
+            <div class="card shadow-sm">
+                <div class="card-header bg-white fw-semibold py-3">Change password</div>
+                <div class="card-body">
+                    <EditForm Model="passwordModel" OnValidSubmit="ChangePasswordAsync">
+                        <DataAnnotationsValidator />
+                        <ValidationSummary class="text-danger small" />
+
+                        <div class="row g-3">
+                            <div class="col-md-4">
+                                <label class="form-label" for="current-password">Current password</label>
+                                <InputText id="current-password" class="form-control" type="password" @bind-Value="passwordModel.CurrentPassword" />
+                                <ValidationMessage For="() => passwordModel.CurrentPassword" class="text-danger small" />
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label" for="new-password">New password</label>
+                                <InputText id="new-password" class="form-control" type="password" @bind-Value="passwordModel.NewPassword" />
+                                <ValidationMessage For="() => passwordModel.NewPassword" class="text-danger small" />
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label" for="confirm-password">Confirm new password</label>
+                                <InputText id="confirm-password" class="form-control" type="password" @bind-Value="passwordModel.ConfirmPassword" />
+                                <ValidationMessage For="() => passwordModel.ConfirmPassword" class="text-danger small" />
+                            </div>
+                        </div>
+
+                        <div class="mt-4">
+                            <button class="btn btn-outline-primary btn-sm" type="submit" disabled="@isSaving">Change password</button>
+                        </div>
+                    </EditForm>
+                </div>
+            </div>
+        }
+    </div>
+</div>
+
+@code {
+    private AppUser? currentUser;
+    private ProfileModel profileModel = new();
+    private PasswordModel passwordModel = new();
+    private bool isLoading = true;
+    private bool isSaving;
+    private string? errorMessage;
+    private string? successMessage;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+        var userIdValue = authState.User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+
+        if (int.TryParse(userIdValue, out var userId))
+        {
+            currentUser = await Db.Users
+                .AsNoTracking()
+                .FirstOrDefaultAsync(u => u.Id == userId);
+        }
+
+        if (currentUser is not null)
+        {
+            profileModel = new ProfileModel
+            {
+                FullName = currentUser.FullName,
+                JobTitle = currentUser.JobTitle
+            };
+        }
+
+        isLoading = false;
+    }
+
+    private async Task SaveProfileAsync()
+    {
+        if (currentUser is null)
+        {
+            return;
+        }
+
+        errorMessage = null;
+        successMessage = null;
+        isSaving = true;
+
+        try
+        {
+            var user = await Db.Users.FindAsync(currentUser.Id);
+            if (user is null)
+            {
+                errorMessage = "Your account could not be found. Please sign out and sign in again.";
+                return;
+            }
+
+            var fullName = profileModel.FullName.Trim();
+            if (fullName.Length == 0)
+            {
+                errorMessage = "Full name is required.";
+                return;
+            }
+
+            user.FullName = fullName;
+            user.JobTitle = string.IsNullOrWhiteSpace(profileModel.JobTitle)
+                ? null
+                : profileModel.JobTitle.Trim();
+
+            await Db.SaveChangesAsync();
+            currentUser = user;
+            successMessage = "Your profile has been updated.";
+        }
+        catch (DbUpdateException)
+        {
+            errorMessage = "Your profile could not be saved. Please try again.";
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+
+    private async Task ChangePasswordAsync()
+    {
+        if (currentUser is null)
+        {
+            return;
+        }
+
+        errorMessage = null;
+        successMessage = null;
+        isSaving = true;
+
+        try
+        {
+            if (passwordModel.NewPassword != passwordModel.ConfirmPassword)
+            {
+                errorMessage = "The new password and confirmation do not match.";
+                return;
+            }
+
+            var user = await Db.Users.FindAsync(currentUser.Id);
+            if (user is null)
+            {
+                errorMessage = "Your account could not be found. Please sign out and sign in again.";
+                return;
+            }
+
+            if (PasswordHasher.VerifyHashedPassword(user, user.PasswordHash, passwordModel.CurrentPassword)
+                == PasswordVerificationResult.Failed)
+            {
+                errorMessage = "Your current password is incorrect.";
+                return;
+            }
+
+            user.PasswordHash = PasswordHasher.HashPassword(user, passwordModel.NewPassword);
+            await Db.SaveChangesAsync();
+            passwordModel = new PasswordModel();
+            successMessage = "Your password has been changed.";
+        }
+        catch (DbUpdateException)
+        {
+            errorMessage = "Your password could not be changed. Please try again.";
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+
+    private static string FormatMoney(decimal value) => value.ToString("C2");
+
+    private sealed class ProfileModel
+    {
+        [Required]
+        [MaxLength(100)]
+        public string FullName { get; set; } = string.Empty;
+
+        [MaxLength(100)]
+        public string? JobTitle { get; set; }
+    }
+
+    private sealed class PasswordModel
+    {
+        [Required]
+        public string CurrentPassword { get; set; } = string.Empty;
+
+        [Required]
+        [MinLength(6)]
+        [MaxLength(100)]
+        public string NewPassword { get; set; } = string.Empty;
+
+        [Required]
+        public string ConfirmPassword { get; set; } = string.Empty;
+    }
+}

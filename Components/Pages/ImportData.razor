@@ -1,0 +1,249 @@
+@page "/import"
+@rendermode InteractiveServer
+@attribute [Authorize]
+
+@inject ICrmService CrmService
+@inject IJSRuntime JS
+
+<PageTitle>Import Data</PageTitle>
+
+<div class="d-flex flex-wrap justify-content-between align-items-end mb-4 gap-2">
+    <div>
+        <h1 class="h3 mb-1">Import Data</h1>
+        <p class="text-muted mb-0">Upload a CSV file to add contacts or companies in bulk.</p>
+    </div>
+    <a class="btn btn-outline-secondary btn-sm" href="/contacts">Back to contacts</a>
+</div>
+
+@if (!string.IsNullOrWhiteSpace(errorMessage))
+{
+    <div class="alert alert-danger" role="alert">@errorMessage</div>
+}
+
+@if (summary is not null)
+{
+    <div class="alert @(summary.SkippedCount == 0 && summary.Errors.Count == 0 ? "alert-success" : "alert-warning")" role="alert">
+        <h6 class="alert-heading">Import complete</h6>
+        <p class="mb-1">
+            <strong>@summary.ImportedCount</strong> @(summary.ImportedCount == 1 ? "row" : "rows") imported,
+            <strong>@summary.SkippedCount</strong> @(summary.SkippedCount == 1 ? "row" : "rows") skipped
+            (@summary.TotalRows @(summary.TotalRows == 1 ? "row" : "rows") processed).
+        </p>
+        @if (summary.Errors.Count > 0)
+        {
+            <ul class="mb-0 small">
+                @foreach (var message in summary.Errors)
+                {
+                    <li>@message</li>
+                }
+            </ul>
+        }
+    </div>
+}
+
+<div class="row g-4">
+    <div class="col-12 col-lg-8">
+        <div class="card shadow-sm mb-4">
+            <div class="card-header bg-white fw-semibold">
+                <span class="badge bg-primary me-2">1</span> Choose what to import
+            </div>
+            <div class="card-body">
+                <div class="btn-group" role="group" aria-label="Import type">
+                    <button type="button"
+                            class="btn @(kind == ImportKind.Contacts ? "btn-primary" : "btn-outline-primary")"
+                            @onclick="() => SelectKind(ImportKind.Contacts)">
+                        Contacts
+                    </button>
+                    <button type="button"
+                            class="btn @(kind == ImportKind.Companies ? "btn-primary" : "btn-outline-primary")"
+                            @onclick="() => SelectKind(ImportKind.Companies)">
+                        Companies
+                    </button>
+                </div>
+                <p class="text-muted small mt-3 mb-0">@KindDescription</p>
+            </div>
+        </div>
+
+        <div class="card shadow-sm">
+            <div class="card-header bg-white fw-semibold">
+                <span class="badge bg-primary me-2">2</span> Upload your CSV
+            </div>
+            <div class="card-body">
+                <InputFile class="form-control" accept=".csv,text/csv" OnChange="OnFileSelected" />
+                <div class="form-text">UTF-8 CSV with a header row. Maximum file size: 5 MB.</div>
+
+                @if (selectedFile is not null)
+                {
+                    <div class="d-flex flex-wrap align-items-center gap-2 mt-3">
+                        <span class="small">
+                            <strong>@selectedFile.Name</strong> (@FormatSize(selectedFile.Size))
+                        </span>
+                        <button class="btn btn-success btn-sm" type="button" @onclick="ImportAsync" disabled="@isImporting">
+                            @(isImporting ? "Importing..." : "Import rows")
+                        </button>
+                        <button class="btn btn-outline-secondary btn-sm" type="button" @onclick="ClearFile" disabled="@isImporting">
+                            Clear
+                        </button>
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+
+    <div class="col-12 col-lg-4">
+        <div class="card shadow-sm h-100">
+            <div class="card-header bg-white fw-semibold">
+                <span class="badge bg-secondary me-2">3</span> Sample templates
+            </div>
+            <div class="card-body d-grid gap-2">
+                <button class="btn btn-outline-primary btn-sm" type="button"
+                        @onclick="() => DownloadTemplateAsync(ImportKind.Contacts)">
+                    Download Sample CSV Template (Contacts)
+                </button>
+                <button class="btn btn-outline-primary btn-sm" type="button"
+                        @onclick="() => DownloadTemplateAsync(ImportKind.Companies)">
+                    Download Sample CSV Template (Companies)
+                </button>
+                <hr />
+                <h6 class="small fw-semibold mb-1">Contacts columns</h6>
+                <p class="small text-muted mb-2">FirstName, LastName, Email, Phone, JobTitle, CompanyName</p>
+                <h6 class="small fw-semibold mb-1">Companies columns</h6>
+                <p class="small text-muted mb-0">Name, Industry, Website, Phone, Address</p>
+            </div>
+            <div class="card-footer bg-white small text-muted">
+                Quoted values such as "Acme, Inc." are supported. Duplicate emails and
+                company names are skipped automatically.
+            </div>
+        </div>
+    </div>
+</div>
+
+@code {
+    private const long MaxFileSize = 5 * 1024 * 1024;
+
+    private enum ImportKind
+    {
+        Contacts,
+        Companies
+    }
+
+    private ImportKind kind = ImportKind.Contacts;
+    private IBrowserFile? selectedFile;
+    private bool isImporting;
+    private string? errorMessage;
+    private CsvImportResult? summary;
+
+    private string KindDescription => kind == ImportKind.Contacts
+        ? "Contacts are matched by email. A company is linked by name, or created automatically when it does not exist yet."
+        : "Companies are matched by name; names that already exist are skipped.";
+
+    private void SelectKind(ImportKind value)
+    {
+        if (kind == value)
+        {
+            return;
+        }
+
+        kind = value;
+        selectedFile = null;
+        summary = null;
+        errorMessage = null;
+    }
+
+    private void OnFileSelected(InputFileChangeEventArgs args)
+    {
+        selectedFile = null;
+        summary = null;
+        errorMessage = null;
+
+        var file = args.File;
+        if (file is null)
+        {
+            return;
+        }
+
+        if (!file.Name.EndsWith(".csv", StringComparison.OrdinalIgnoreCase))
+        {
+            errorMessage = "Please choose a file with a .csv extension.";
+            return;
+        }
+
+        if (file.Size > MaxFileSize)
+        {
+            errorMessage = "The file is larger than the 5 MB limit. Please upload a smaller CSV.";
+            return;
+        }
+
+        if (file.Size == 0)
+        {
+            errorMessage = "The selected file is empty.";
+            return;
+        }
+
+        selectedFile = file;
+    }
+
+    private void ClearFile()
+    {
+        selectedFile = null;
+        summary = null;
+        errorMessage = null;
+    }
+
+    private async Task ImportAsync()
+    {
+        if (selectedFile is null || isImporting)
+        {
+            return;
+        }
+
+        isImporting = true;
+        errorMessage = null;
+        summary = null;
+
+        try
+        {
+            await using var stream = selectedFile.OpenReadStream(MaxFileSize);
+            summary = kind == ImportKind.Contacts
+                ? await CrmService.ImportContactsFromCsvAsync(stream)
+                : await CrmService.ImportCompaniesFromCsvAsync(stream);
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or OperationCanceledException)
+        {
+            errorMessage = "The CSV could not be imported. Please check the file and try again.";
+        }
+        catch
+        {
+            errorMessage = "The CSV could not be imported. Please try again.";
+        }
+        finally
+        {
+            isImporting = false;
+        }
+    }
+
+    private async Task DownloadTemplateAsync(ImportKind templateKind)
+    {
+        try
+        {
+            var (fileName, content) = templateKind == ImportKind.Contacts
+                ? ("contacts-template.csv",
+                   "FirstName,LastName,Email,Phone,JobTitle,CompanyName\n" +
+                   "Jane,Doe,jane.doe@example.com,555-0100,Sales Manager,\"Acme, Inc.\"\n" +
+                   "John,Smith,john.smith@example.com,555-0102,Owner,Globex\n")
+                : ("companies-template.csv",
+                   "Name,Industry,Website,Phone,Address\n" +
+                   "\"Acme, Inc.\",Manufacturing,https://acme.example,555-0100,\"1 Main St, Springfield\"\n" +
+                   "Globex,Technology,https://globex.example,555-0102,2 Oak Ave\n");
+
+            await JS.InvokeVoidAsync("downloadCsv", fileName, content);
+        }
+        catch
+        {
+            errorMessage = "The template could not be downloaded. Please try again.";
+        }
+    }
+
+    private static string FormatSize(long bytes) =>
+        bytes < 1024 ? $"{bytes} B" : $"{bytes / 1024.0:F1} KB";
+}

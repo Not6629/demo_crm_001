@@ -1,0 +1,270 @@
+@using System.Text.RegularExpressions
+@using DemoCrm.Models
+@implements IDisposable
+
+@inject ICrmService CrmService
+@inject NavigationManager NavigationManager
+
+@if (showNotifications)
+{
+    <div class="position-fixed top-0 start-0 w-100 h-100" style="z-index: 1040;" @onclick="() => showNotifications = false">
+    </div>
+}
+<div class="dropdown">
+    <button class="btn btn-sm btn-outline-secondary position-relative" type="button"
+            aria-label="Stale deal and filter renewal notifications" aria-expanded="@showNotifications"
+            title="Stale deals & filter renewals" @onclick="ToggleNotificationsAsync">
+        <span aria-hidden="true" style="font-size: 1.1rem;">🔔</span>
+        <span class="small ms-1">Alerts</span>
+        @if (TotalAlerts > 0)
+        {
+            <span class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger">
+                @TotalAlerts
+                <span class="visually-hidden">active alerts</span>
+            </span>
+        }
+    </button>
+    <ul class="dropdown-menu dropdown-menu-end shadow @(showNotifications ? "show" : "")"
+        style="z-index: 1050; min-width: 28rem; right:0; max-height: 34rem; overflow-y: auto; overscroll-behavior: contain;"
+        @onclick:stopPropagation="true">
+        <li>
+            <div class="dropdown-header d-flex justify-content-between align-items-center pe-2">
+                <span class="fw-semibold">
+                    @TotalAlerts active alert@(TotalAlerts == 1 ? "" : "s")
+                </span>
+                <button type="button" class="btn-close" aria-label="Close alerts"
+                        @onclick="() => showNotifications = false"></button>
+            </div>
+        </li>
+        @if (TotalAlerts == 0)
+        {
+            <li>
+                <div class="dropdown-item-text small text-muted py-3 text-center">
+                    Nothing needs attention right now.
+                </div>
+            </li>
+        }
+        else
+        {
+            <li><div class="dropdown-header small text-uppercase text-muted">Filters due within 30 days (@dueFilters.Count)
+            </div>
+        </li>
+        @if (dueFilters.Count == 0)
+        {
+            <li><div class="dropdown-item-text small text-muted px-3">No filter renewals due yet.</div>
+            </li>
+        }
+        else
+        {
+            @foreach (var asset in dueFilters.Take(5))
+            {
+                <li @key="asset.Id">
+                    <div class="dropdown-item-text border-top py-2">
+                        <div class="d-flex justify-content-between gap-2">
+                            <div class="small">
+                                <div class="fw-semibold">@(asset.Company?.Name ?? "Unknown customer")</div>
+                                <div>@(asset.DeviceProduct?.Name ?? "Filtration system")</div>
+                                <div class="text-muted">Due @asset.NextFilterDueDate.ToString("dd MMM yyyy")</div>
+                            </div>
+                            <span class="badge @DueBadgeClass(DaysUntil(asset.NextFilterDueDate)) text-nowrap align-self-start">
+                                @DueLabel(DaysUntil(asset.NextFilterDueDate))
+                            </span>
+                        </div>
+                        <div class="d-flex justify-content-between align-items-center mt-1">
+                            <a class="small" href="/companies/@asset.CompanyId">View customer</a>
+                            <button class="btn btn-sm btn-outline-primary py-0" type="button"
+                                    @onclick="() => CreateRenewalAsync(asset.Id)">
+                                Create renewal deal
+                            </button>
+                        </div>
+                    </div>
+                </li>
+            }
+            @if (dueFilters.Count > 5)
+            {
+                <li><div class="dropdown-item-text small text-muted">+ @(dueFilters.Count - 5) more due filters</div>
+                </li>
+            }
+
+        }
+        <li>
+            <hr class="dropdown-divider" />
+        </li>
+        <li>
+            <div class="dropdown-header small text-uppercase text-muted">Stale open deals (@staleDeals.Count)</div>
+        </li>
+        @if (staleDeals.Count == 0)
+        {
+            <li><div class="dropdown-item-text small text-muted px-3">No untouched deals older than 7 days.</div>
+            </li>
+        }
+        else
+        {
+            @foreach (var deal in staleDeals.Take(5))
+            {
+                <li @key="deal.Id">
+                    <div class="dropdown-item-text border-top py-2">
+                        <div class="d-flex justify-content-between gap-2">
+                            <div class="small">
+                                <div class="fw-semibold">@deal.PurchaseOrderNumber</div>
+                                <div>@deal.Title</div>
+                                <div class="text-muted">
+                                    @(deal.Company?.Name ?? "Unknown company") · @SplitCamel(deal.Stage.ToString())
+                                </div>
+                            </div>
+                            <span class="badge bg-warning text-dark text-nowrap align-self-start">
+                                @IdleDays(deal.UpdatedAtUtc)d ago
+                            </span>
+                        </div>
+                        <div class="d-flex justify-content-between align-items-center mt-1">
+                            <a class="small" href="/pipeline?staleOnly=true">View in pipeline</a>
+                            <button class="btn btn-sm btn-outline-secondary py-0" type="button"
+                                    @onclick="() => MarkReviewedAsync(deal.Id)">
+                                Mark Reviewed
+                            </button>
+                        </div>
+                    </div>
+                </li>
+            }
+            @if (staleDeals.Count > 5)
+            {
+                <li><div class="dropdown-item-text small text-muted">+ @(staleDeals.Count - 5) more stale deals</div>
+                </li>
+            }
+        }
+        <li>
+            <hr class="dropdown-divider" />
+        </li>
+        <li>
+            <a class="dropdown-item small fw-semibold" href="/pipeline?staleOnly=true">
+                Review all stale deals →
+            </a>
+        </li>
+    }
+    @if (!string.IsNullOrEmpty(statusMessage))
+    {
+        <li>
+            <div class="dropdown-item-text small text-success">@statusMessage</div>
+        </li>
+    }
+</ul>
+</div>
+
+@code {
+    private IReadOnlyList<Deal> staleDeals = Array.Empty<Deal>();
+    private IReadOnlyList<CustomerFilterAsset> dueFilters = Array.Empty<CustomerFilterAsset>();
+    private bool showNotifications;
+    private string? statusMessage;
+
+    private int TotalAlerts => staleDeals.Count + dueFilters.Count;
+
+    protected override async Task OnInitializedAsync()
+    {
+        NavigationManager.LocationChanged += OnLocationChanged;
+        await LoadAlertsAsync();
+    }
+
+    private async Task LoadAlertsAsync()
+    {
+        try
+        {
+            var staleTask = CrmService.GetStaleDealsAsync();
+            var renewalTask = CrmService.GetDueFilterRenewalsAsync();
+            await Task.WhenAll(staleTask, renewalTask);
+            staleDeals = staleTask.Result;
+            dueFilters = renewalTask.Result;
+        }
+        catch
+        {
+            // A failed alert refresh must never take down the surrounding page.
+            staleDeals = Array.Empty<Deal>();
+            dueFilters = Array.Empty<CustomerFilterAsset>();
+        }
+    }
+
+    private async Task ToggleNotificationsAsync()
+    {
+        showNotifications = !showNotifications;
+        if (showNotifications)
+        {
+            statusMessage = null;
+            await LoadAlertsAsync();
+        }
+    }
+
+    private async Task MarkReviewedAsync(int dealId)
+    {
+        try
+        {
+            if (await CrmService.SnoozeOrTouchDealAsync(dealId))
+            {
+                staleDeals = staleDeals.Where(d => d.Id != dealId).ToList();
+                statusMessage = "Deal marked as reviewed.";
+            }
+        }
+        catch
+        {
+            statusMessage = "Unable to update the deal. Please try again.";
+        }
+    }
+
+    private async Task CreateRenewalAsync(int assetId)
+    {
+        try
+        {
+            var deal = await CrmService.CreateFilterRenewalDealAsync(assetId);
+            if (deal is not null)
+            {
+                dueFilters = dueFilters.Where(a => a.Id != assetId).ToList();
+                showNotifications = false;
+                NavigationManager.NavigateTo("/pipeline");
+            }
+        }
+        catch
+        {
+            statusMessage = "Unable to create the renewal deal. Please try again.";
+        }
+    }
+
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs e)
+    {
+        _ = InvokeAsync(async () =>
+        {
+            showNotifications = false;
+            statusMessage = null;
+            await LoadAlertsAsync();
+            StateHasChanged();
+        });
+    }
+
+    private static int IdleDays(DateTime updatedAtUtc) =>
+        Math.Max(0, (int)Math.Floor((DateTime.UtcNow - updatedAtUtc).TotalDays));
+
+    private static int DaysUntil(DateTime dueDateUtc) =>
+        (dueDateUtc.Date - DateTime.UtcNow.Date).Days;
+
+    private static string DueLabel(int days)
+    {
+        if (days < 0)
+        {
+            return $"{Math.Abs(days)}d overdue";
+        }
+
+        return days == 0 ? "Due today" : $"{days}d left";
+    }
+
+    private static string DueBadgeClass(int days)
+    {
+        if (days <= 0)
+        {
+            return "bg-danger";
+        }
+
+        return days <= 7 ? "bg-warning text-dark" : "bg-info text-dark";
+    }
+
+    private static string SplitCamel(string value) =>
+        Regex.Replace(value, "(?<!^)([A-Z])", " $1");
+
+    public void Dispose() => NavigationManager.LocationChanged -= OnLocationChanged;
+}

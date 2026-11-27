@@ -1,0 +1,375 @@
+@page "/contacts"
+@rendermode InteractiveServer
+@attribute [Authorize]
+
+@using DemoCrm.Models
+
+@inject ICrmService CrmService
+
+<PageTitle>Contacts</PageTitle>
+
+<div class="d-flex flex-wrap justify-content-between align-items-end mb-4 gap-2">
+    <div>
+        <h1 class="h3 mb-1">Contacts</h1>
+        <p class="text-muted mb-0">People, roles and the companies they belong to.</p>
+    </div>
+    <div class="d-flex gap-2">
+        <a class="btn btn-outline-secondary btn-sm" href="/api/export/contacts.csv" download>
+            <span aria-hidden="true">↓</span> Export CSV
+        </a>
+        <button class="btn btn-primary btn-sm" type="button" @onclick="StartCreate">
+            <span aria-hidden="true">＋</span> New Contact
+        </button>
+    </div>
+</div>
+
+@if (!string.IsNullOrWhiteSpace(errorMessage))
+{
+    <div class="alert alert-danger" role="alert">@errorMessage</div>
+}
+
+@if (showForm)
+{
+    <div class="card shadow-sm mb-4">
+        <div class="card-header bg-white fw-semibold d-flex justify-content-between align-items-center">
+            <span>@(editingId.HasValue ? "Edit contact" : "New contact")</span>
+            <button type="button" class="btn-close" aria-label="Close form" @onclick="CancelForm"></button>
+        </div>
+        <div class="card-body">
+            <EditForm Model="contactForm" OnValidSubmit="SaveContactAsync">
+                <DataAnnotationsValidator />
+                <ValidationSummary class="text-danger small" />
+
+                <div class="row g-3">
+                    <div class="col-md-6">
+                        <label class="form-label" for="contact-first-name">First name</label>
+                        <InputText id="contact-first-name" class="form-control" @bind-Value="contactForm.FirstName" />
+                        <ValidationMessage For="() => contactForm.FirstName" class="text-danger small" />
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label" for="contact-last-name">Last name</label>
+                        <InputText id="contact-last-name" class="form-control" @bind-Value="contactForm.LastName" />
+                        <ValidationMessage For="() => contactForm.LastName" class="text-danger small" />
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label" for="contact-email">Email</label>
+                        <InputText id="contact-email" class="form-control" @bind-Value="contactForm.Email" />
+                        <ValidationMessage For="() => contactForm.Email" class="text-danger small" />
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label" for="contact-phone">Phone</label>
+                        <InputText id="contact-phone" class="form-control" @bind-Value="contactForm.Phone" />
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label" for="contact-job-title">Job title</label>
+                        <InputText id="contact-job-title" class="form-control" @bind-Value="contactForm.JobTitle" />
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label" for="contact-company">Company (optional)</label>
+                        <select id="contact-company" class="form-select" @bind="contactForm.CompanyId">
+                            <option value="">No company</option>
+                            @foreach (var company in companies)
+                            {
+                                <option value="@company.Id">@company.Name</option>
+                            }
+                        </select>
+                    </div>
+                </div>
+
+                <div class="d-flex gap-2 mt-4">
+                    <button class="btn btn-primary btn-sm" type="submit">@(editingId.HasValue ? "Save changes" : "Create contact")</button>
+                    <button class="btn btn-outline-secondary btn-sm" type="button" @onclick="CancelForm">Cancel</button>
+                </div>
+            </EditForm>
+        </div>
+    </div>
+}
+
+<div class="card shadow-sm">
+    <div class="card-header bg-white d-flex flex-wrap justify-content-between align-items-center gap-2 py-3">
+        <div class="d-flex flex-wrap gap-2">
+            <div class="input-group" style="max-width: 22rem;">
+                <span class="input-group-text" aria-hidden="true">&#128269;</span>
+                <input class="form-control"
+                       type="search"
+                       value="@searchText"
+                       placeholder="Search name, email or job title..."
+                       aria-label="Search contacts"
+                       @oninput="OnSearchInput" />
+            </div>
+            <select class="form-select" style="max-width: 14rem;" aria-label="Filter by company"
+                    value="@companyFilter" @onchange="OnCompanyFilterChanged">
+                <option value="">All companies</option>
+                @foreach (var company in companies)
+                {
+                    <option value="@company.Id">@company.Name</option>
+                }
+            </select>
+        </div>
+        <span class="text-muted small">@contactPage.TotalCount @(contactPage.TotalCount == 1 ? "contact" : "contacts")</span>
+    </div>
+
+    <div class="table-responsive">
+        <table class="table table-hover mb-0 align-middle">
+            <thead class="table-light">
+                <tr>
+                    <th>Full Name</th>
+                    <th>Email</th>
+                    <th>Phone</th>
+                    <th>Job Title</th>
+                    <th>Company</th>
+                    <th class="text-end">Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                @if (contactPage.Items.Count == 0)
+                {
+                    <tr>
+                        <td colspan="6" class="text-center text-muted py-4">
+                            @(isLoading ? "Loading contacts..." : "No contacts found.")
+                        </td>
+                    </tr>
+                }
+                else
+                {
+                    @foreach (var contact in contactPage.Items)
+                    {
+                        <tr @key="contact.Id">
+                            <td>
+                                <a class="fw-semibold link-primary" href="/contacts/@contact.Id">
+                                    @contact.FirstName @contact.LastName
+                                </a>
+                            </td>
+                            <td>
+                                @if (!string.IsNullOrWhiteSpace(contact.Email))
+                                {
+                                    <a href="mailto:@contact.Email">@contact.Email</a>
+                                }
+                                else
+                                {
+                                    <span class="text-muted">—</span>
+                                }
+                            </td>
+                            <td>@(contact.Phone ?? "—")</td>
+                            <td>@(contact.JobTitle ?? "—")</td>
+                            <td>
+                                @if (contact.Company is not null)
+                                {
+                                    <a href="/companies/@contact.Company.Id">@contact.Company.Name</a>
+                                }
+                                else
+                                {
+                                    <span class="text-muted">—</span>
+                                }
+                            </td>
+                            <td class="text-end text-nowrap">
+                                @if (contactIdToDelete == contact.Id)
+                                {
+                                    <span class="small text-danger me-2">Delete?</span>
+                                    <button class="btn btn-sm btn-danger" type="button" @onclick="() => DeleteContactAsync(contact.Id)">Confirm</button>
+                                    <button class="btn btn-sm btn-outline-secondary" type="button" @onclick="() => contactIdToDelete = null">Cancel</button>
+                                }
+                                else
+                                {
+                                    <button class="btn btn-sm btn-outline-primary" type="button" @onclick="() => StartEdit(contact)">Edit</button>
+                                    <button class="btn btn-sm btn-outline-danger" type="button" @onclick="() => contactIdToDelete = contact.Id">Delete</button>
+                                }
+                            </td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+    </div>
+
+    <div class="card-footer bg-white d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <span class="text-muted small">
+            @if (contactPage.TotalCount == 0)
+            {
+                <text>No contacts to display</text>
+            }
+            else
+            {
+                <text>Showing @((contactPage.Page - 1) * contactPage.PageSize + 1)–@(((contactPage.Page - 1) * contactPage.PageSize) + contactPage.Items.Count) of @contactPage.TotalCount</text>
+            }
+        </span>
+        <div class="btn-group btn-group-sm" role="group" aria-label="Contact pagination">
+            <button class="btn btn-outline-secondary" type="button"
+                    disabled="@(!contactPage.HasPrevious)" @onclick="PreviousPageAsync">Previous</button>
+            <span class="btn btn-light disabled">Page @contactPage.Page of @(contactPage.TotalPages == 0 ? 1 : contactPage.TotalPages)</span>
+            <button class="btn btn-outline-secondary" type="button"
+                    disabled="@(!contactPage.HasNext)" @onclick="NextPageAsync">Next</button>
+        </div>
+    </div>
+</div>
+
+@code {
+    private const int PageSize = 20;
+
+    private PagedResult<Contact> contactPage = new();
+    private int currentPage = 1;
+    private IReadOnlyList<Company> companies = Array.Empty<Company>();
+    private string searchText = string.Empty;
+    private int? companyFilter;
+    private Contact contactForm = new();
+    private int? editingId;
+    private int? contactIdToDelete;
+    private bool showForm;
+    private bool isLoading = true;
+    private string? errorMessage;
+
+    protected override async Task OnInitializedAsync()
+    {
+        companies = await CrmService.GetAllCompaniesAsync();
+        await LoadContactsAsync();
+    }
+
+    private async Task OnSearchInput(ChangeEventArgs args)
+    {
+        searchText = args.Value?.ToString() ?? string.Empty;
+        currentPage = 1;
+        contactIdToDelete = null;
+        await LoadContactsAsync();
+    }
+
+    private async Task OnCompanyFilterChanged(ChangeEventArgs args)
+    {
+        companyFilter = int.TryParse(args.Value?.ToString(), out var id) ? id : null;
+        currentPage = 1;
+        contactIdToDelete = null;
+        await LoadContactsAsync();
+    }
+
+    private async Task LoadContactsAsync()
+    {
+        try
+        {
+            contactPage = await CrmService.GetContactsPageAsync(searchText, companyFilter, currentPage, PageSize);
+            currentPage = contactPage.Page;
+
+            // Deleting the last row on a page should fall back to the previous page.
+            if (contactPage.Items.Count == 0 && currentPage > 1)
+            {
+                currentPage--;
+                contactPage = await CrmService.GetContactsPageAsync(searchText, companyFilter, currentPage, PageSize);
+            }
+        }
+        catch
+        {
+            errorMessage = "Unable to load contacts. Please try again.";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task PreviousPageAsync()
+    {
+        if (currentPage <= 1)
+        {
+            return;
+        }
+
+        currentPage--;
+        contactIdToDelete = null;
+        await LoadContactsAsync();
+    }
+
+    private async Task NextPageAsync()
+    {
+        if (currentPage >= contactPage.TotalPages)
+        {
+            return;
+        }
+
+        currentPage++;
+        contactIdToDelete = null;
+        await LoadContactsAsync();
+    }
+
+    private void StartCreate()
+    {
+        editingId = null;
+        contactForm = new Contact();
+        contactIdToDelete = null;
+        errorMessage = null;
+        showForm = true;
+    }
+
+    private void StartEdit(Contact contact)
+    {
+        // Copy into a fresh model so cancelling never mutates the table row.
+        editingId = contact.Id;
+        contactForm = new Contact
+        {
+            Id = contact.Id,
+            FirstName = contact.FirstName,
+            LastName = contact.LastName,
+            Email = contact.Email,
+            Phone = contact.Phone,
+            JobTitle = contact.JobTitle,
+            CompanyId = contact.CompanyId,
+            CreatedAtUtc = contact.CreatedAtUtc
+        };
+        contactIdToDelete = null;
+        errorMessage = null;
+        showForm = true;
+    }
+
+    private void CancelForm()
+    {
+        showForm = false;
+        contactForm = new Contact();
+        editingId = null;
+    }
+
+    private async Task SaveContactAsync()
+    {
+        try
+        {
+            if (editingId.HasValue)
+            {
+                var updated = await CrmService.UpdateContactAsync(contactForm);
+                if (updated is null)
+                {
+                    errorMessage = "This contact no longer exists.";
+                    return;
+                }
+            }
+            else
+            {
+                contactForm.CreatedAtUtc = DateTime.UtcNow;
+                await CrmService.CreateContactAsync(contactForm);
+            }
+
+            showForm = false;
+            contactForm = new Contact();
+            editingId = null;
+            errorMessage = null;
+            await LoadContactsAsync();
+        }
+        catch
+        {
+            errorMessage = "Unable to save the contact. Please try again.";
+        }
+    }
+
+    private async Task DeleteContactAsync(int id)
+    {
+        try
+        {
+            await CrmService.DeleteContactAsync(id);
+        }
+        catch
+        {
+            errorMessage = "Unable to delete the contact. Please try again.";
+        }
+        finally
+        {
+            contactIdToDelete = null;
+        }
+
+        await LoadContactsAsync();
+    }
+}

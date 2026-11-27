@@ -1,0 +1,885 @@
+@page "/pipeline"
+@rendermode InteractiveServer
+@attribute [Authorize]
+
+@using System.ComponentModel.DataAnnotations
+@using System.Text.RegularExpressions
+@using DemoCrm.Models
+@using Microsoft.AspNetCore.WebUtilities
+
+@inject ICrmService CrmService
+@inject NavigationManager NavigationManager
+
+<PageTitle>Sales Pipeline</PageTitle>
+
+<div class="d-flex flex-wrap justify-content-between align-items-end mb-3 gap-2">
+    <div>
+        <h1 class="h3 mb-1">Sales Pipeline</h1>
+        <p class="text-muted mb-0">Track opportunities across every stage of the sales cycle.</p>
+    </div>
+    <div class="d-flex gap-2">
+        <a class="btn btn-outline-secondary btn-sm" href="/api/export/deals.csv" download>
+            <span aria-hidden="true">↓</span> Export CSV
+        </a>
+        <button class="btn btn-primary btn-sm" type="button" @onclick="StartCreate">
+            <span aria-hidden="true">＋</span> New Deal
+        </button>
+    </div>
+</div>
+
+@if (!string.IsNullOrWhiteSpace(errorMessage))
+{
+    <div class="alert alert-danger" role="alert">@errorMessage</div>
+}
+
+@if (showForm)
+{
+    <div class="card shadow-sm mb-4">
+        <div class="card-header bg-white fw-semibold d-flex justify-content-between align-items-center">
+            <span>@(editingDealId.HasValue ? "Edit deal" : "New deal")</span>
+            <button type="button" class="btn-close" aria-label="Close form" @onclick="CancelForm"></button>
+        </div>
+        <div class="card-body">
+            <EditForm Model="dealForm" OnValidSubmit="SaveDealAsync">
+                <DataAnnotationsValidator />
+                <ValidationSummary class="text-danger small" />
+
+                <div class="row g-3">
+                    <div class="col-12 col-md-8">
+                        <label class="form-label" for="deal-title">Deal title</label>
+                        <InputText id="deal-title" class="form-control" @bind-Value="dealForm.Title" />
+                        <ValidationMessage For="() => dealForm.Title" class="text-danger small" />
+                    </div>
+                    <div class="col-12 col-md-4">
+                        <label class="form-label" for="deal-stage">Stage</label>
+                        <InputSelect id="deal-stage" class="form-select" @bind-Value="dealForm.Stage">
+                            @foreach (var stage in Stages)
+                            {
+                                <option value="@stage">@SplitCamel(stage.ToString())</option>
+                            }
+                        </InputSelect>
+                    </div>
+                    <div class="col-12 col-md-4">
+                        <label class="form-label" for="deal-po">Purchase order number</label>
+                        <input id="deal-po" class="form-control" value="@dealForm.PurchaseOrderNumber" readonly />
+                        <div class="form-text">Generated automatically when the order is saved.</div>
+                    </div>
+                    <div class="col-12 col-md-4">
+                        <label class="form-label" for="deal-purchase-date">Purchase date</label>
+                        <InputDate id="deal-purchase-date" class="form-control"
+                                   @bind-Value="dealForm.PurchaseDate"
+                                   @bind-Value:after="OnPurchaseDateChanged" />
+                    </div>
+                    <div class="col-12 col-md-4">
+                        <label class="form-label" for="deal-close">Expected close date</label>
+                        <InputDate id="deal-close" class="form-control" @bind-Value="dealForm.ExpectedCloseDate" />
+                    </div>
+                    <div class="col-12 col-md-6">
+                        <label class="form-label" for="deal-company">Company</label>
+                        <InputSelect id="deal-company" class="form-select" @bind-Value="dealForm.CompanyId" @bind-Value:after="OnCompanyChanged">
+                            <option value="0">Select a company</option>
+                            @foreach (var company in companies)
+                            {
+                                <option value="@company.Id">@company.Name</option>
+                            }
+                        </InputSelect>
+                        <ValidationMessage For="() => dealForm.CompanyId" class="text-danger small" />
+                    </div>
+                    <div class="col-12 col-md-6">
+                        <label class="form-label" for="deal-contact">Primary contact (optional)</label>
+                        <select id="deal-contact" class="form-select" @bind="dealForm.ContactId">
+                            <option value="">No primary contact</option>
+                            @foreach (var contact in AvailableContacts)
+                            {
+                                <option value="@contact.Id">@contact.FirstName @contact.LastName</option>
+                            }
+                        </select>
+                    </div>
+
+                    @if (dealForm.Items.Count == 0)
+                    {
+                        <div class="col-12 col-md-6">
+                            <label class="form-label" for="deal-amount">Amount (no line items)</label>
+                            <InputNumber id="deal-amount" class="form-control" @bind-Value="dealForm.Amount" step="0.01" min="0" />
+                            <ValidationMessage For="() => dealForm.Amount" class="text-danger small" />
+                        </div>
+                        <div class="col-12 col-md-6">
+                            <label class="form-label" for="deal-estimated-cost">Estimated cost (no line items)</label>
+                            <InputNumber id="deal-estimated-cost" class="form-control" @bind-Value="dealForm.EstimatedCost" step="0.01" min="0" />
+                            <ValidationMessage For="() => dealForm.EstimatedCost" class="text-danger small" />
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="col-12">
+                            <div class="alert alert-light border small py-2 mb-0">
+                                Totals come from the line items:
+                                <strong>Cost @FormatMoney(ComputedEstimatedCost)</strong> ·
+                                <strong>Sale @FormatMoney(ComputedAmount)</strong> ·
+                                <strong>@ComputedMargin.ToString("F1")% margin</strong>
+                            </div>
+                        </div>
+                    }
+                </div>
+
+                <div class="mt-4">
+                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                        <h2 class="h6 mb-0">Line items</h2>
+                        <button class="btn btn-sm btn-outline-primary" type="button" @onclick="AddLineItem">
+                            <span aria-hidden="true">＋</span> Add Item
+                        </button>
+                    </div>
+
+                    @if (dealForm.Items.Count == 0)
+                    {
+                        <p class="text-muted small mb-0">No line items yet. Add a product from the warehouse catalog.</p>
+                    }
+                    else
+                    {
+                        <div class="table-responsive">
+                            <table class="table table-sm table-hover align-middle mb-2">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th style="min-width: 14rem;">Product</th>
+                                        <th style="width: 6rem;">Qty</th>
+                                        <th style="width: 8rem;">Cost each</th>
+                                        <th style="width: 8rem;">Sale price each</th>
+                                        <th class="text-end">Total cost</th>
+                                        <th class="text-end">Total sale</th>
+                                        <th class="text-end">Margin</th>
+                                        <th class="text-end" style="width: 3rem;"></th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @for (var i = 0; i < dealForm.Items.Count; i++)
+                                    {
+                                        var line = dealForm.Items[i];
+                                        <tr @key="line">
+                                            <td>
+                                                <InputSelect class="form-select form-select-sm" @bind-Value="line.ProductId"
+                                                             @bind-Value:after="() => OnLineProductChanged(line)">
+                                                    <option value="0">Select a product...</option>
+                                                    @foreach (var product in products)
+                                                    {
+                                                        <option value="@product.Id">@product.ItemCode - @product.Name</option>
+                                                    }
+                                                </InputSelect>
+                                                @if (line.ProductId > 0)
+                                                {
+                                                    <div class="form-text small">Stock on hand: @line.StockQuantity</div>
+                                                }
+                                            </td>
+                                            <td><InputNumber class="form-control form-control-sm" @bind-Value="line.Quantity" min="1" /></td>
+                                            <td><InputNumber class="form-control form-control-sm" @bind-Value="line.UnitCost" step="0.01" min="0" /></td>
+                                            <td><InputNumber class="form-control form-control-sm" @bind-Value="line.UnitSalePrice" step="0.01" min="0" /></td>
+                                            <td class="text-end">@FormatMoney(line.TotalCost)</td>
+                                            <td class="text-end fw-semibold">@FormatMoney(line.TotalSalePrice)</td>
+                                            <td class="text-end">
+                                                <span class="badge @MarginBadgeClass(line.MarginPercentage)">@line.MarginPercentage.ToString("F1")%</span>
+                                            </td>
+                                            <td class="text-end">
+                                                <button class="btn btn-sm btn-outline-danger" type="button" title="Remove item"
+                                                        @onclick="() => RemoveLineItem(line)">×</button>
+                                            </td>
+                                        </tr>
+                                    }
+                                </tbody>
+                                <tfoot class="table-light">
+                                    <tr>
+                                        <th colspan="4" class="text-end">Order total</th>
+                                        <th class="text-end">@FormatMoney(ComputedEstimatedCost)</th>
+                                        <th class="text-end">@FormatMoney(ComputedAmount)</th>
+                                        <th class="text-end">@ComputedMargin.ToString("F1")%</th>
+                                        <th></th>
+                                    </tr>
+                                </tfoot>
+                            </table>
+                        </div>
+                    }
+                </div>
+
+                <div class="d-flex gap-2 mt-4">
+                    <button class="btn btn-primary btn-sm" type="submit">@(editingDealId.HasValue ? "Save changes" : "Create deal")</button>
+                    <button class="btn btn-outline-secondary btn-sm" type="button" @onclick="CancelForm">Cancel</button>
+                </div>
+            </EditForm>
+        </div>
+    </div>
+}
+
+<div class="row g-3 mb-4">
+    <div class="col-12 col-md-6">
+        <div class="card border-primary shadow-sm h-100">
+            <div class="card-body d-flex justify-content-between align-items-center">
+                <div>
+                    <div class="text-muted small">Open Pipeline Value</div>
+                    <div class="h4 mb-0">@FormatMoney(OpenPipelineValue)</div>
+                </div>
+                <span class="badge bg-primary">@OpenDealCount OPEN DEALS</span>
+            </div>
+        </div>
+    </div>
+    <div class="col-12 col-md-6">
+        <div class="card border-success shadow-sm h-100">
+            <div class="card-body d-flex justify-content-between align-items-center">
+                <div>
+                    <div class="text-muted small">Closed Won Value</div>
+                    <div class="h4 mb-0">@FormatMoney(ClosedWonValue)</div>
+                </div>
+                <span class="badge bg-success">@FilteredDeals.Count(d => d.Stage == DealStage.ClosedWon) WON</span>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="card shadow-sm mb-3">
+    <div class="card-body py-2 d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <div class="d-flex flex-wrap align-items-center gap-2">
+            <div class="input-group" style="max-width: 24rem;">
+                <span class="input-group-text" aria-hidden="true">&#128269;</span>
+                <input class="form-control"
+                       type="search"
+                       value="@searchText"
+                       placeholder="Search by deal title or company..."
+                       aria-label="Search deals"
+                       @oninput="OnSearchInput" />
+            </div>
+            <div class="btn-group" role="group" aria-label="Pipeline view">
+                <button class="btn btn-sm @(boardView ? "btn-primary" : "btn-outline-primary")" type="button" @onclick="() => boardView = true">Board</button>
+                <button class="btn btn-sm @(boardView ? "btn-outline-primary" : "btn-primary")" type="button" @onclick="() => boardView = false">List</button>
+            </div>
+            <button class="btn btn-sm @(staleOnly ? "btn-warning" : "btn-outline-warning")"
+                    type="button"
+                    aria-pressed="@staleOnly"
+                    title="Show only open deals untouched for at least 7 days"
+                    @onclick="() => staleOnly = !staleOnly">
+                <span aria-hidden="true">⚠</span> Show Stale Deals Only (7d+)
+            </button>
+        </div>
+        <span class="text-muted small">@FilteredDeals.Count @(FilteredDeals.Count == 1 ? "deal" : "deals")</span>
+    </div>
+</div>
+
+@if (isLoading)
+{
+    <div class="text-center py-5">
+        <div class="spinner-border text-primary" role="status">
+            <span class="visually-hidden">Loading pipeline...</span>
+        </div>
+    </div>
+}
+else if (boardView)
+{
+    <div class="d-flex flex-row flex-nowrap gap-3 overflow-auto pb-3 align-items-stretch">
+        @foreach (var stage in Stages)
+        {
+            var stageDeals = DealsForStage(stage);
+            <div class="card shadow-sm flex-grow-1 flex-shrink-0" style="min-width: 17rem;">
+                <div class="card-header bg-white border-bottom border-3 @StageBorderClass(stage) py-2">
+                    <div class="d-flex justify-content-between align-items-center">
+                        <span class="fw-semibold small">@SplitCamel(stage.ToString())</span>
+                        <span class="badge bg-light text-dark border">@stageDeals.Count</span>
+                    </div>
+                    <div class="small text-muted mt-1">@FormatMoney(StageTotal(stage))</div>
+                </div>
+                <div class="card-body p-2">
+                    @if (stageDeals.Count == 0)
+                    {
+                        <div class="text-center text-muted small py-4">No deals</div>
+                    }
+                    else
+                    {
+                        @foreach (var deal in stageDeals)
+                        {
+                            <div class="card mb-2 shadow-sm" @key="deal.Id">
+                                <div class="card-body p-3">
+                                    <div class="fw-semibold small mb-1">
+                                        @deal.Title
+                                        @if (IsStale(deal))
+                                        {
+                                            <span class="badge bg-warning text-dark ms-1"
+                                                  title="No updates for @IdleDays(deal.UpdatedAtUtc) days">
+                                                Idle @IdleDays(deal.UpdatedAtUtc)d
+                                            </span>
+                                        }
+                                    </div>
+                                    <div class="small text-muted mb-2">PO: @(string.IsNullOrEmpty(deal.PurchaseOrderNumber) ? "—" : deal.PurchaseOrderNumber)</div>
+                                    <div class="small text-muted mb-1">
+                                        <a href="/companies/@deal.CompanyId">@(deal.Company?.Name ?? "Unknown company")</a>
+                                    </div>
+                                    @if (deal.Contact is not null)
+                                    {
+                                        <div class="small text-muted mb-2">
+                                            Contact:
+                                            <a href="/contacts/@deal.Contact.Id">@deal.Contact.FirstName @deal.Contact.LastName</a>
+                                        </div>
+                                    }
+                                    else
+                                    {
+                                        <div class="small text-muted mb-2">No primary contact</div>
+                                    }
+                                    <div class="d-flex justify-content-between align-items-center mb-2">
+                                        <span class="fw-bold">@FormatMoney(deal.Amount)</span>
+                                        <span class="small text-muted">@(deal.ExpectedCloseDate?.ToString("dd MMM yyyy") ?? "No close date")</span>
+                                    </div>
+                                    <div class="d-flex justify-content-between align-items-center mb-3">
+                                        <span class="small text-muted">Cost: @FormatMoney(deal.EstimatedCost)</span>
+                                        <span class="badge @MarginBadgeClass(deal.MarginPercentage)"
+                                              title="Gross profit @FormatMoney(deal.GrossProfit)">
+                                            @deal.MarginPercentage.ToString("F1")% margin
+                                        </span>
+                                    </div>
+
+                                    @if (dealIdToDelete == deal.Id)
+                                    {
+                                        <div class="d-flex flex-wrap align-items-center gap-1">
+                                            <span class="small text-danger me-1">Delete?</span>
+                                            <button class="btn btn-sm btn-danger" type="button" @onclick="() => DeleteDealAsync(deal.Id)">Confirm</button>
+                                            <button class="btn btn-sm btn-outline-secondary" type="button" @onclick="() => dealIdToDelete = null">Cancel</button>
+                                        </div>
+                                    }
+                                    else
+                                    {
+                                        <div class="d-flex flex-wrap gap-1">
+                                            <button class="btn btn-sm btn-outline-secondary" type="button" title="Move left"
+                                                    disabled="@(Array.IndexOf(Stages, deal.Stage) == 0)"
+                                                    @onclick="() => MoveDealAsync(deal, -1)">←</button>
+                                            <button class="btn btn-sm btn-outline-secondary" type="button" title="Move right"
+                                                    disabled="@(Array.IndexOf(Stages, deal.Stage) == Stages.Length - 1)"
+                                                    @onclick="() => MoveDealAsync(deal, 1)">→</button>
+                                            <button class="btn btn-sm btn-outline-primary" type="button" @onclick="() => StartEdit(deal)">Edit</button>
+                                            <button class="btn btn-sm btn-outline-danger" type="button" @onclick="() => dealIdToDelete = deal.Id">Delete</button>
+                                        </div>
+                                    }
+                                </div>
+                            </div>
+                        }
+                    }
+                </div>
+            </div>
+        }
+    </div>
+}
+else
+{
+    <div class="card shadow-sm">
+        <div class="table-responsive">
+            <table class="table table-hover mb-0 align-middle">
+                <thead class="table-light">
+                    <tr>
+                        <th>Title</th>
+                        <th>Company</th>
+                        <th>Primary Contact</th>
+                        <th>Stage</th>
+                        <th class="text-end">Amount</th>
+                        <th class="text-end">Margin</th>
+                        <th>Expected Close</th>
+                        <th class="text-end">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (FilteredDeals.Count == 0)
+                    {
+                        <tr><td colspan="8" class="text-center text-muted py-4">No deals found.</td></tr>
+                    }
+                    else
+                    {
+                        @foreach (var deal in FilteredDeals)
+                        {
+                            <tr @key="deal.Id">
+                                <td class="fw-semibold">
+                                    @deal.Title
+                                    @if (IsStale(deal))
+                                    {
+                                        <span class="badge bg-warning text-dark ms-1"
+                                              title="No updates for @IdleDays(deal.UpdatedAtUtc) days">
+                                            Idle @IdleDays(deal.UpdatedAtUtc)d
+                                        </span>
+                                    }
+                                    <div class="small text-muted fw-normal">@deal.PurchaseOrderNumber</div>
+                                </td>
+                                <td><a href="/companies/@deal.CompanyId">@(deal.Company?.Name ?? "Unknown company")</a></td>
+                                <td>
+                                    @if (deal.Contact is not null)
+                                    {
+                                        <a href="/contacts/@deal.Contact.Id">@deal.Contact.FirstName @deal.Contact.LastName</a>
+                                    }
+                                    else
+                                    {
+                                        <span class="text-muted">—</span>
+                                    }
+                                </td>
+                                <td><span class="badge @StageBadgeClass(deal.Stage)">@SplitCamel(deal.Stage.ToString())</span></td>
+                                <td class="text-end">@FormatMoney(deal.Amount)</td>
+                                <td class="text-end">
+                                    <span class="badge @MarginBadgeClass(deal.MarginPercentage)"
+                                          title="Gross profit @FormatMoney(deal.GrossProfit)">
+                                        @deal.MarginPercentage.ToString("F1")%
+                                    </span>
+                                </td>
+                                <td>@(deal.ExpectedCloseDate?.ToString("dd MMM yyyy") ?? "—")</td>
+                                <td class="text-end text-nowrap">
+                                    @if (dealIdToDelete == deal.Id)
+                                    {
+                                        <span class="small text-danger me-2">Delete?</span>
+                                        <button class="btn btn-sm btn-danger" type="button" @onclick="() => DeleteDealAsync(deal.Id)">Confirm</button>
+                                        <button class="btn btn-sm btn-outline-secondary" type="button" @onclick="() => dealIdToDelete = null">Cancel</button>
+                                    }
+                                    else
+                                    {
+                                        <button class="btn btn-sm btn-outline-secondary" type="button" title="Move left"
+                                                disabled="@(Array.IndexOf(Stages, deal.Stage) == 0)"
+                                                @onclick="() => MoveDealAsync(deal, -1)">←</button>
+                                        <button class="btn btn-sm btn-outline-secondary" type="button" title="Move right"
+                                                disabled="@(Array.IndexOf(Stages, deal.Stage) == Stages.Length - 1)"
+                                                @onclick="() => MoveDealAsync(deal, 1)">→</button>
+                                        <button class="btn btn-sm btn-outline-primary" type="button" @onclick="() => StartEdit(deal)">Edit</button>
+                                        <button class="btn btn-sm btn-outline-danger" type="button" @onclick="() => dealIdToDelete = deal.Id">Delete</button>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+}
+
+@code {
+    private static readonly DealStage[] Stages = Enum.GetValues<DealStage>();
+
+    private IReadOnlyList<Deal> allDeals = Array.Empty<Deal>();
+    private IReadOnlyList<Company> companies = Array.Empty<Company>();
+    private IReadOnlyList<Contact> allContacts = Array.Empty<Contact>();
+    private IReadOnlyList<Product> products = Array.Empty<Product>();
+    private string searchText = string.Empty;
+    private bool boardView = true;
+    private bool staleOnly;
+    private DealFormModel dealForm = new();
+    private int? editingDealId;
+    private int? dealIdToDelete;
+    private bool showForm;
+    private bool isLoading = true;
+    private string? errorMessage;
+
+    private IReadOnlyList<Deal> FilteredDeals
+    {
+        get
+        {
+            IReadOnlyList<Deal> deals = staleOnly
+                ? allDeals.Where(IsStale).ToList()
+                : allDeals;
+
+            if (string.IsNullOrWhiteSpace(searchText))
+            {
+                return deals;
+            }
+
+            var terms = searchText.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            return deals
+                .Where(d => terms.All(term =>
+                    d.Title.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                    (d.Company?.Name.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false)))
+                .ToList();
+        }
+    }
+
+    private static bool IsStale(Deal deal) =>
+        deal.Stage is not (DealStage.ClosedWon or DealStage.ClosedLost)
+        && deal.UpdatedAtUtc <= DateTime.UtcNow.AddDays(-7);
+
+    private static int IdleDays(DateTime updatedAtUtc) =>
+        Math.Max(0, (int)Math.Floor((DateTime.UtcNow - updatedAtUtc).TotalDays));
+
+    private decimal OpenPipelineValue => FilteredDeals
+        .Where(d => d.Stage is not (DealStage.ClosedWon or DealStage.ClosedLost))
+        .Sum(d => d.Amount);
+
+    private decimal ClosedWonValue => FilteredDeals
+        .Where(d => d.Stage == DealStage.ClosedWon)
+        .Sum(d => d.Amount);
+
+    private int OpenDealCount => FilteredDeals.Count(d => d.Stage is not (DealStage.ClosedWon or DealStage.ClosedLost));
+
+    private decimal ComputedAmount => dealForm.Items.Sum(i => i.TotalSalePrice);
+
+    private decimal ComputedEstimatedCost => dealForm.Items.Sum(i => i.TotalCost);
+
+    private decimal ComputedMargin => ComputedAmount > 0
+        ? Math.Round((ComputedAmount - ComputedEstimatedCost) / ComputedAmount * 100m, 1)
+        : 0m;
+
+    // Prefer the selected company's contacts; fall back to every contact when
+    // that company has none so the picker is never empty.
+    private IEnumerable<Contact> AvailableContacts
+    {
+        get
+        {
+            var companyContacts = allContacts.Where(c => c.CompanyId == dealForm.CompanyId).ToList();
+            return companyContacts.Count > 0 ? companyContacts : allContacts;
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        var uri = NavigationManager.ToAbsoluteUri(NavigationManager.Uri);
+        var query = QueryHelpers.ParseQuery(uri.Query);
+        staleOnly = query.TryGetValue("staleOnly", out var staleValue)
+            && bool.TryParse(staleValue.ToString(), out var staleFilter)
+            && staleFilter;
+
+        try
+        {
+            companies = await CrmService.GetAllCompaniesAsync();
+            allContacts = await CrmService.GetAllContactsAsync();
+            products = await CrmService.GetAllProductsAsync();
+            await LoadDealsAsync();
+        }
+        catch
+        {
+            errorMessage = "Unable to load the pipeline. Please try again.";
+            isLoading = false;
+        }
+    }
+
+    private async Task LoadDealsAsync()
+    {
+        allDeals = await CrmService.GetAllDealsAsync();
+        isLoading = false;
+    }
+
+    private IReadOnlyList<Deal> DealsForStage(DealStage stage) =>
+        FilteredDeals.Where(d => d.Stage == stage).ToList();
+
+    private decimal StageTotal(DealStage stage) => DealsForStage(stage).Sum(d => d.Amount);
+
+    private void OnSearchInput(ChangeEventArgs args)
+    {
+        searchText = args.Value?.ToString() ?? string.Empty;
+        dealIdToDelete = null;
+    }
+
+    private async Task MoveDealAsync(Deal deal, int direction)
+    {
+        var currentIndex = Array.IndexOf(Stages, deal.Stage);
+        var nextIndex = currentIndex + direction;
+        if (nextIndex < 0 || nextIndex >= Stages.Length)
+        {
+            return;
+        }
+
+        try
+        {
+            var updated = await CrmService.UpdateDealStageAsync(deal.Id, Stages[nextIndex]);
+            if (updated is null)
+            {
+                errorMessage = "This deal no longer exists.";
+                await LoadDealsAsync();
+                return;
+            }
+
+            // Mutating the loaded entity updates card placement, column totals
+            // and the summary strip on the next render - no page reload needed.
+            deal.Stage = updated.Stage;
+            deal.UpdatedAtUtc = updated.UpdatedAtUtc;
+            errorMessage = null;
+        }
+        catch
+        {
+            errorMessage = "Unable to move the deal. Please try again.";
+        }
+    }
+
+    private async Task StartCreate()
+    {
+        dealForm = new DealFormModel();
+        editingDealId = null;
+        dealIdToDelete = null;
+        errorMessage = null;
+        showForm = true;
+        await RefreshPurchaseOrderNumberAsync();
+    }
+
+    private void StartEdit(Deal deal)
+    {
+        editingDealId = deal.Id;
+        dealForm = new DealFormModel
+        {
+            Id = deal.Id,
+            PurchaseOrderNumber = deal.PurchaseOrderNumber,
+            PurchaseDate = deal.PurchaseDate == default ? DateTime.UtcNow : deal.PurchaseDate,
+            Title = deal.Title,
+            Amount = deal.Amount,
+            EstimatedCost = deal.EstimatedCost,
+            Stage = deal.Stage,
+            ExpectedCloseDate = deal.ExpectedCloseDate,
+            CompanyId = deal.CompanyId,
+            ContactId = deal.ContactId,
+            CreatedAtUtc = deal.CreatedAtUtc,
+            Items = deal.Items
+                .OrderBy(i => i.Id)
+                .Select(i => new LineItemFormModel
+                {
+                    Id = i.Id,
+                    ProductId = i.ProductId,
+                    ProductCode = i.Product?.ItemCode ?? string.Empty,
+                    ProductName = i.Product?.Name ?? string.Empty,
+                    StockQuantity = i.Product?.StockQuantity ?? 0,
+                    Quantity = i.Quantity,
+                    UnitCost = i.UnitCost,
+                    UnitSalePrice = i.UnitSalePrice
+                })
+                .ToList()
+        };
+        dealIdToDelete = null;
+        errorMessage = null;
+        showForm = true;
+    }
+
+    private async Task RefreshPurchaseOrderNumberAsync()
+    {
+        try
+        {
+            dealForm.PurchaseOrderNumber = await CrmService.GetNextPurchaseOrderNumberAsync(dealForm.PurchaseDate);
+        }
+        catch
+        {
+            // The service assigns a number on save even if the preview fails.
+            dealForm.PurchaseOrderNumber = string.Empty;
+        }
+    }
+
+    private async Task OnPurchaseDateChanged()
+    {
+        if (!editingDealId.HasValue)
+        {
+            await RefreshPurchaseOrderNumberAsync();
+        }
+    }
+
+    private void AddLineItem() => dealForm.Items.Add(new LineItemFormModel { Quantity = 1 });
+
+    private void RemoveLineItem(LineItemFormModel line) => dealForm.Items.Remove(line);
+
+    private void OnLineProductChanged(LineItemFormModel line)
+    {
+        var product = products.FirstOrDefault(p => p.Id == line.ProductId);
+        if (product is null)
+        {
+            return;
+        }
+
+        line.ProductCode = product.ItemCode;
+        line.ProductName = product.Name;
+        line.StockQuantity = product.StockQuantity;
+        line.UnitCost = product.DefaultUnitCost;
+        line.UnitSalePrice = product.DefaultSalePrice;
+    }
+
+    private void CancelForm()
+    {
+        showForm = false;
+        dealForm = new DealFormModel();
+        editingDealId = null;
+    }
+
+    private void OnCompanyChanged()
+    {
+        // Drop a contact that no longer belongs to the newly selected company.
+        if (dealForm.ContactId.HasValue && !AvailableContacts.Any(c => c.Id == dealForm.ContactId.Value))
+        {
+            dealForm.ContactId = null;
+        }
+    }
+
+    private async Task SaveDealAsync()
+    {
+        if (dealForm.CompanyId <= 0)
+        {
+            errorMessage = "Please select a company.";
+            return;
+        }
+
+        if (dealForm.Items.Any(i => i.ProductId <= 0))
+        {
+            errorMessage = "Select a product for every line item.";
+            return;
+        }
+
+        if (dealForm.Items.Any(i => i.Quantity < 1 || i.UnitCost < 0 || i.UnitSalePrice < 0))
+        {
+            errorMessage = "Line items need a quantity of at least 1 and non-negative prices.";
+            return;
+        }
+
+        if (dealForm.PurchaseDate == default)
+        {
+            dealForm.PurchaseDate = DateTime.UtcNow;
+        }
+
+        var deal = new Deal
+        {
+            Id = dealForm.Id,
+            PurchaseOrderNumber = dealForm.PurchaseOrderNumber,
+            PurchaseDate = dealForm.PurchaseDate,
+            Title = dealForm.Title.Trim(),
+            Amount = dealForm.Items.Count > 0 ? ComputedAmount : dealForm.Amount,
+            EstimatedCost = dealForm.Items.Count > 0 ? ComputedEstimatedCost : dealForm.EstimatedCost,
+            Stage = dealForm.Stage,
+            ExpectedCloseDate = dealForm.ExpectedCloseDate,
+            CompanyId = dealForm.CompanyId,
+            ContactId = dealForm.ContactId,
+            CreatedAtUtc = dealForm.CreatedAtUtc,
+            Items = dealForm.Items
+                .Select(i => new DealItem
+                {
+                    Id = i.Id,
+                    ProductId = i.ProductId,
+                    Quantity = i.Quantity,
+                    UnitCost = i.UnitCost,
+                    UnitSalePrice = i.UnitSalePrice
+                })
+                .ToList()
+        };
+
+        try
+        {
+            if (editingDealId.HasValue)
+            {
+                var updated = await CrmService.UpdateDealAsync(deal);
+                if (updated is null)
+                {
+                    errorMessage = "This deal no longer exists.";
+                    return;
+                }
+            }
+            else
+            {
+                deal.CreatedAtUtc = DateTime.UtcNow;
+                await CrmService.CreateDealAsync(deal);
+            }
+
+            showForm = false;
+            dealForm = new DealFormModel();
+            editingDealId = null;
+            errorMessage = null;
+            await LoadDealsAsync();
+        }
+        catch
+        {
+            errorMessage = "Unable to save the deal. Please try again.";
+        }
+    }
+
+    private async Task DeleteDealAsync(int id)
+    {
+        try
+        {
+            await CrmService.DeleteDealAsync(id);
+        }
+        catch
+        {
+            errorMessage = "Unable to delete the deal. Please try again.";
+        }
+        finally
+        {
+            dealIdToDelete = null;
+        }
+
+        await LoadDealsAsync();
+    }
+
+    private static string FormatMoney(decimal value) => value.ToString("C2");
+
+    private static string MarginBadgeClass(decimal margin) => margin switch
+    {
+        >= 30m => "bg-success",
+        >= 15m => "bg-warning text-dark",
+        _ => "bg-danger"
+    };
+
+    private static string SplitCamel(string value) =>
+        Regex.Replace(value, "(?<!^)([A-Z])", " $1");
+
+    private static string StageBadgeClass(DealStage stage) => stage switch
+    {
+        DealStage.Lead => "bg-secondary",
+        DealStage.Qualified => "bg-info text-dark",
+        DealStage.Proposal => "bg-primary",
+        DealStage.Negotiation => "bg-warning text-dark",
+        DealStage.ClosedWon => "bg-success",
+        DealStage.ClosedLost => "bg-danger",
+        _ => "bg-secondary"
+    };
+
+    private static string StageBorderClass(DealStage stage) => stage switch
+    {
+        DealStage.Lead => "border-secondary",
+        DealStage.Qualified => "border-info",
+        DealStage.Proposal => "border-primary",
+        DealStage.Negotiation => "border-warning",
+        DealStage.ClosedWon => "border-success",
+        DealStage.ClosedLost => "border-danger",
+        _ => "border-secondary"
+    };
+
+    private sealed class DealFormModel
+    {
+        public int Id { get; set; }
+
+        public string PurchaseOrderNumber { get; set; } = string.Empty;
+
+        public DateTime PurchaseDate { get; set; } = DateTime.UtcNow;
+
+        [Required(ErrorMessage = "A deal title is required.")]
+        [MaxLength(200)]
+        public string Title { get; set; } = string.Empty;
+
+        [Range(0, 1_000_000_000, ErrorMessage = "Enter a valid amount.")]
+        public decimal Amount { get; set; }
+
+        [Range(0, 1_000_000_000, ErrorMessage = "Enter a valid estimated cost.")]
+        public decimal EstimatedCost { get; set; }
+
+        public DealStage Stage { get; set; } = DealStage.Lead;
+
+        public DateTime? ExpectedCloseDate { get; set; }
+
+        [Range(1, int.MaxValue, ErrorMessage = "Please select a company.")]
+        public int CompanyId { get; set; }
+
+        public int? ContactId { get; set; }
+
+        public DateTime CreatedAtUtc { get; set; }
+
+        public List<LineItemFormModel> Items { get; set; } = new();
+    }
+
+    private sealed class LineItemFormModel
+    {
+        public int Id { get; set; }
+
+        public int ProductId { get; set; }
+
+        public string ProductCode { get; set; } = string.Empty;
+
+        public string ProductName { get; set; } = string.Empty;
+
+        public int StockQuantity { get; set; }
+
+        public int Quantity { get; set; } = 1;
+
+        public decimal UnitCost { get; set; }
+
+        public decimal UnitSalePrice { get; set; }
+
+        public decimal TotalCost => Quantity * UnitCost;
+
+        public decimal TotalSalePrice => Quantity * UnitSalePrice;
+
+        public decimal MarginPercentage => TotalSalePrice > 0
+            ? Math.Round((TotalSalePrice - TotalCost) / TotalSalePrice * 100m, 1)
+            : 0m;
+    }
+}

@@ -1,0 +1,698 @@
+@page "/warehouse"
+@rendermode InteractiveServer
+@attribute [Authorize]
+
+@using System.ComponentModel.DataAnnotations
+@using DemoCrm.Models
+
+@inject ICrmService CrmService
+
+<PageTitle>Warehouse & Orders</PageTitle>
+
+<div class="d-flex flex-wrap justify-content-between align-items-end mb-3 gap-2">
+    <div>
+        <h1 class="h3 mb-1">Warehouse &amp; Orders</h1>
+        <p class="text-muted mb-0">Item sales ledger and warehouse catalogue.</p>
+    </div>
+    <a class="btn btn-outline-secondary btn-sm" href="/api/export/sales-records.csv" download>
+        <span aria-hidden="true">↓</span> Export CSV
+    </a>
+</div>
+
+@if (!string.IsNullOrWhiteSpace(errorMessage))
+{
+    <div class="alert alert-danger" role="alert">@errorMessage</div>
+}
+
+<ul class="nav nav-tabs mb-3" role="tablist">
+    <li class="nav-item" role="presentation">
+        <button class="nav-link @(activeTab == SalesTab ? "active" : "")" type="button" role="tab"
+                @onclick="() => activeTab = SalesTab">Sales Records</button>
+    </li>
+    <li class="nav-item" role="presentation">
+        <button class="nav-link @(activeTab == CatalogTab ? "active" : "")" type="button" role="tab"
+                @onclick="() => activeTab = CatalogTab">Warehouse Catalog</button>
+    </li>
+</ul>
+
+@if (activeTab == SalesTab)
+{
+    <div class="card shadow-sm">
+        <div class="card-header bg-white py-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <div class="d-flex flex-wrap align-items-center gap-2">
+                <div class="input-group" style="max-width: 20rem;">
+                    <span class="input-group-text" aria-hidden="true">&#128269;</span>
+                    <input class="form-control form-control-sm"
+                           type="search"
+                           value="@searchText"
+                           placeholder="Search PO, company or product..."
+                           aria-label="Search sales records"
+                           @oninput="OnSearchInput" />
+                </div>
+                <div style="min-width: 12rem;">
+                    <InputSelect class="form-select form-select-sm" @bind-Value="companyFilter"
+                                 @bind-Value:after="ApplyFiltersAsync" aria-label="Filter by company">
+                        <option value="">All companies</option>
+                        @foreach (var company in companies)
+                        {
+                            <option value="@company.Id">@company.Name</option>
+                        }
+                    </InputSelect>
+                </div>
+                <div style="min-width: 12rem;">
+                    <InputSelect class="form-select form-select-sm" @bind-Value="groupFilter"
+                                 @bind-Value:after="ApplyFiltersAsync" aria-label="Filter by product group">
+                        <option value="">All product groups</option>
+                        @foreach (var group in productGroups)
+                        {
+                            <option value="@group.Id">@group.GroupCode - @group.Name</option>
+                        }
+                    </InputSelect>
+                </div>
+            </div>
+            <span class="text-muted small">@salesPage.TotalCount @(salesPage.TotalCount == 1 ? "record" : "records")</span>
+        </div>
+
+        <div class="table-responsive">
+            <table class="table table-sm table-hover mb-0 align-middle">
+                <thead class="table-light">
+                    <tr>
+                        <th>Purchase Order ID</th>
+                        <th>Date of Purchase</th>
+                        <th>Company Name</th>
+                        <th>Product Item ID</th>
+                        <th>Product Group ID</th>
+                        <th class="text-end">Product Quantity</th>
+                        <th class="text-end">Product Cost Each</th>
+                        <th class="text-end">Product Sale Price Each</th>
+                        <th class="text-end">Total Cost</th>
+                        <th class="text-end">Total Sale Price</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (salesPage.Items.Count == 0)
+                    {
+                        <tr>
+                            <td colspan="10" class="text-center text-muted py-4">
+                                @(isLoading ? "Loading sales records..." : "No sales records found.")
+                            </td>
+                        </tr>
+                    }
+                    else
+                    {
+                        @foreach (var record in salesPage.Items)
+                        {
+                            <tr @key="record.DealItemId">
+                                <td class="fw-semibold text-nowrap">@record.PurchaseOrderNumber</td>
+                                <td class="text-nowrap">@record.PurchaseDate.ToString("dd MMM yyyy")</td>
+                                <td>@record.CompanyName</td>
+                                <td>@record.ProductDisplay</td>
+                                <td><span class="badge bg-light text-dark border">@record.ProductGroupCode</span></td>
+                                <td class="text-end">@record.Quantity</td>
+                                <td class="text-end">@FormatMoney(record.UnitCost)</td>
+                                <td class="text-end">@FormatMoney(record.UnitSalePrice)</td>
+                                <td class="text-end">@FormatMoney(record.TotalCost)</td>
+                                <td class="text-end fw-semibold">@FormatMoney(record.TotalSalePrice)</td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        <div class="card-footer bg-white d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <span class="text-muted small">
+                @if (salesPage.TotalCount == 0)
+                {
+                    <text>No sales records to display</text>
+                }
+                else
+                {
+                    <text>Showing @((salesPage.Page - 1) * salesPage.PageSize + 1)–@(((salesPage.Page - 1) * salesPage.PageSize) + salesPage.Items.Count) of @salesPage.TotalCount</text>
+                }
+            </span>
+            <div class="btn-group btn-group-sm" role="group" aria-label="Sales record pagination">
+                <button class="btn btn-outline-secondary" type="button"
+                        disabled="@(!salesPage.HasPrevious)" @onclick="PreviousPageAsync">Previous</button>
+                <span class="btn btn-light disabled">Page @salesPage.Page of @(salesPage.TotalPages == 0 ? 1 : salesPage.TotalPages)</span>
+                <button class="btn btn-outline-secondary" type="button"
+                        disabled="@(!salesPage.HasNext)" @onclick="NextPageAsync">Next</button>
+            </div>
+        </div>
+    </div>
+}
+else
+{
+    <div class="d-flex flex-wrap gap-2 mb-3">
+        <button class="btn btn-primary btn-sm" type="button" @onclick="StartProduct">
+            <span aria-hidden="true">＋</span> Add Product
+        </button>
+        <button class="btn btn-outline-primary btn-sm" type="button" @onclick="StartGroup">
+            <span aria-hidden="true">＋</span> Add Product Group
+        </button>
+    </div>
+
+    @if (showProductForm)
+    {
+        <div class="card shadow-sm mb-3">
+            <div class="card-header bg-white fw-semibold d-flex justify-content-between align-items-center">
+                <span>@(editingProductId.HasValue ? "Edit product" : "New product")</span>
+                <button type="button" class="btn-close" aria-label="Close product form" @onclick="CancelProductForm"></button>
+            </div>
+            <div class="card-body">
+                <EditForm Model="productForm" OnValidSubmit="SaveProductAsync">
+                    <DataAnnotationsValidator />
+                    <ValidationSummary class="text-danger small" />
+                    <div class="row g-3">
+                        <div class="col-12 col-md-3">
+                            <label class="form-label" for="product-code">Item code</label>
+                            <InputText id="product-code" class="form-control" @bind-Value="productForm.ItemCode" />
+                            <ValidationMessage For="() => productForm.ItemCode" class="text-danger small" />
+                        </div>
+                        <div class="col-12 col-md-5">
+                            <label class="form-label" for="product-name">Name</label>
+                            <InputText id="product-name" class="form-control" @bind-Value="productForm.Name" />
+                            <ValidationMessage For="() => productForm.Name" class="text-danger small" />
+                        </div>
+                        <div class="col-12 col-md-4">
+                            <label class="form-label" for="product-group">Product group</label>
+                            <InputSelect id="product-group" class="form-select" @bind-Value="productForm.ProductGroupId">
+                                <option value="0">Select a group</option>
+                                @foreach (var group in productGroups)
+                                {
+                                    <option value="@group.Id">@group.GroupCode - @group.Name</option>
+                                }
+                            </InputSelect>
+                            <ValidationMessage For="() => productForm.ProductGroupId" class="text-danger small" />
+                        </div>
+                        <div class="col-12 col-md-4">
+                            <label class="form-label" for="product-cost">Default unit cost</label>
+                            <InputNumber id="product-cost" class="form-control" @bind-Value="productForm.DefaultUnitCost" step="0.01" min="0" />
+                        </div>
+                        <div class="col-12 col-md-4">
+                            <label class="form-label" for="product-price">Default sale price</label>
+                            <InputNumber id="product-price" class="form-control" @bind-Value="productForm.DefaultSalePrice" step="0.01" min="0" />
+                        </div>
+                        <div class="col-12 col-md-4">
+                            <label class="form-label" for="product-stock">Stock quantity</label>
+                            <InputNumber id="product-stock" class="form-control" @bind-Value="productForm.StockQuantity" min="0" />
+                        </div>
+                        <div class="col-12 col-md-4">
+                            <label class="form-label" for="product-lifespan">Filter lifespan (months)</label>
+                            <InputNumber id="product-lifespan" class="form-control" @bind-Value="productForm.FilterLifespanMonths" min="1" />
+                            <div class="form-text">Blank for non-filter items.</div>
+                        </div>
+                        <div class="col-12 col-md-4">
+                            <label class="form-label" for="product-replacement">Replacement cartridge</label>
+                            <InputSelect id="product-replacement" class="form-select" @bind-Value="productForm.ReplacementProductId">
+                                <option value="">None (not a filtration device)</option>
+                                @foreach (var cartridge in products.Where(p => p.Id != editingProductId))
+                                {
+                                    <option value="@cartridge.Id">@cartridge.ItemCode - @cartridge.Name</option>
+                                }
+                            </InputSelect>
+                        </div>
+                    </div>
+                    <div class="d-flex gap-2 mt-4">
+                        <button class="btn btn-primary btn-sm" type="submit">@(editingProductId.HasValue ? "Save changes" : "Create product")</button>
+                        <button class="btn btn-outline-secondary btn-sm" type="button" @onclick="CancelProductForm">Cancel</button>
+                    </div>
+                </EditForm>
+            </div>
+        </div>
+    }
+
+    @if (showGroupForm)
+    {
+        <div class="card shadow-sm mb-3">
+            <div class="card-header bg-white fw-semibold d-flex justify-content-between align-items-center">
+                <span>@(editingGroupId.HasValue ? "Edit product group" : "New product group")</span>
+                <button type="button" class="btn-close" aria-label="Close group form" @onclick="CancelGroupForm"></button>
+            </div>
+            <div class="card-body">
+                <EditForm Model="groupForm" OnValidSubmit="SaveGroupAsync">
+                    <DataAnnotationsValidator />
+                    <ValidationSummary class="text-danger small" />
+                    <div class="row g-3">
+                        <div class="col-12 col-md-4">
+                            <label class="form-label" for="group-code">Group code</label>
+                            <InputText id="group-code" class="form-control" @bind-Value="groupForm.GroupCode" />
+                            <ValidationMessage For="() => groupForm.GroupCode" class="text-danger small" />
+                        </div>
+                        <div class="col-12 col-md-8">
+                            <label class="form-label" for="group-name">Name</label>
+                            <InputText id="group-name" class="form-control" @bind-Value="groupForm.Name" />
+                            <ValidationMessage For="() => groupForm.Name" class="text-danger small" />
+                        </div>
+                    </div>
+                    <div class="d-flex gap-2 mt-4">
+                        <button class="btn btn-primary btn-sm" type="submit">@(editingGroupId.HasValue ? "Save changes" : "Create group")</button>
+                        <button class="btn btn-outline-secondary btn-sm" type="button" @onclick="CancelGroupForm">Cancel</button>
+                    </div>
+                </EditForm>
+            </div>
+        </div>
+    }
+
+    <div class="card shadow-sm mb-3">
+        <div class="card-header bg-white d-flex justify-content-between align-items-center py-2">
+            <span class="fw-semibold">Warehouse catalog</span>
+            <span class="text-muted small">@products.Count @(products.Count == 1 ? "item" : "items")</span>
+        </div>
+        <div class="table-responsive">
+            <table class="table table-sm table-hover mb-0 align-middle">
+                <thead class="table-light">
+                    <tr>
+                        <th>Item Code</th>
+                        <th>Name</th>
+                        <th>Product Group</th>
+                        <th class="text-end">Default Unit Cost</th>
+                        <th class="text-end">Default Sale Price</th>
+                        <th class="text-end">Stock Quantity</th>
+                        <th class="text-end">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (products.Count == 0)
+                    {
+                        <tr><td colspan="7" class="text-center text-muted py-4">No products found.</td></tr>
+                    }
+                    else
+                    {
+                        @foreach (var product in products)
+                        {
+                            <tr @key="product.Id">
+                                <td class="fw-semibold text-nowrap">@product.ItemCode</td>
+                                <td>@product.Name</td>
+                                <td>@(product.ProductGroup?.GroupCode ?? "—")</td>
+                                <td class="text-end">@FormatMoney(product.DefaultUnitCost)</td>
+                                <td class="text-end">@FormatMoney(product.DefaultSalePrice)</td>
+                                <td class="text-end fw-semibold @(product.StockQuantity < 15 ? "text-danger" : "")">
+                                    @product.StockQuantity
+                                    @if (product.StockQuantity < 15)
+                                    {
+                                        <span class="badge bg-danger ms-1">Low</span>
+                                    }
+                                </td>
+                                <td class="text-end text-nowrap">
+                                    @if (productIdToDelete == product.Id)
+                                    {
+                                        <span class="small text-danger me-1">Delete?</span>
+                                        <button class="btn btn-sm btn-danger" type="button" @onclick="() => DeleteProductAsync(product.Id)">Confirm</button>
+                                        <button class="btn btn-sm btn-outline-secondary" type="button" @onclick="() => productIdToDelete = null">Cancel</button>
+                                    }
+                                    else
+                                    {
+                                        <button class="btn btn-sm btn-outline-primary" type="button" @onclick="() => StartEditProduct(product)">Edit</button>
+                                        <button class="btn btn-sm btn-outline-danger" type="button" @onclick="() => productIdToDelete = product.Id">Delete</button>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="card shadow-sm">
+        <div class="card-header bg-white py-2 fw-semibold">Product groups</div>
+        <div class="table-responsive">
+            <table class="table table-sm table-hover mb-0 align-middle">
+                <thead class="table-light">
+                    <tr>
+                        <th>Group Code</th>
+                        <th>Name</th>
+                        <th class="text-end">Products</th>
+                        <th class="text-end">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (productGroups.Count == 0)
+                    {
+                        <tr><td colspan="4" class="text-center text-muted py-4">No product groups found.</td></tr>
+                    }
+                    else
+                    {
+                        @foreach (var group in productGroups)
+                        {
+                            <tr @key="group.Id">
+                                <td class="fw-semibold">@group.GroupCode</td>
+                                <td>@group.Name</td>
+                                <td class="text-end">@products.Count(p => p.ProductGroupId == group.Id)</td>
+                                <td class="text-end text-nowrap">
+                                    @if (groupIdToDelete == group.Id)
+                                    {
+                                        <span class="small text-danger me-1">Delete?</span>
+                                        <button class="btn btn-sm btn-danger" type="button" @onclick="() => DeleteGroupAsync(group.Id)">Confirm</button>
+                                        <button class="btn btn-sm btn-outline-secondary" type="button" @onclick="() => groupIdToDelete = null">Cancel</button>
+                                    }
+                                    else
+                                    {
+                                        <button class="btn btn-sm btn-outline-primary" type="button" @onclick="() => StartEditGroup(group)">Edit</button>
+                                        <button class="btn btn-sm btn-outline-danger" type="button" @onclick="() => groupIdToDelete = group.Id">Delete</button>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+}
+
+@code {
+    private const string SalesTab = "sales";
+    private const string CatalogTab = "catalog";
+    private const int PageSize = 20;
+
+    private string activeTab = SalesTab;
+    private PagedResult<SalesRecordDto> salesPage = new();
+    private int currentPage = 1;
+    private string searchText = string.Empty;
+    private int? companyFilter;
+    private int? groupFilter;
+
+    private IReadOnlyList<Company> companies = Array.Empty<Company>();
+    private IReadOnlyList<ProductGroup> productGroups = Array.Empty<ProductGroup>();
+    private IReadOnlyList<Product> products = Array.Empty<Product>();
+
+    private ProductFormModel productForm = new();
+    private ProductGroupFormModel groupForm = new();
+    private int? editingProductId;
+    private int? editingGroupId;
+    private int? productIdToDelete;
+    private int? groupIdToDelete;
+    private bool showProductForm;
+    private bool showGroupForm;
+    private bool isLoading = true;
+    private string? errorMessage;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            companies = await CrmService.GetAllCompaniesAsync();
+            productGroups = await CrmService.GetAllProductGroupsAsync();
+            await LoadCatalogAsync();
+            await LoadSalesAsync();
+        }
+        catch
+        {
+            errorMessage = "Unable to load the warehouse. Please try again.";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task LoadCatalogAsync()
+    {
+        products = await CrmService.GetAllProductsAsync();
+        productGroups = await CrmService.GetAllProductGroupsAsync();
+    }
+
+    private async Task LoadSalesAsync()
+    {
+        try
+        {
+            salesPage = await CrmService.GetSalesRecordsPageAsync(
+                searchText, companyFilter, groupFilter, currentPage, PageSize);
+            currentPage = salesPage.Page;
+
+            if (salesPage.Items.Count == 0 && currentPage > 1)
+            {
+                currentPage--;
+                salesPage = await CrmService.GetSalesRecordsPageAsync(
+                    searchText, companyFilter, groupFilter, currentPage, PageSize);
+            }
+        }
+        catch
+        {
+            errorMessage = "Unable to load sales records. Please try again.";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task OnSearchInput(ChangeEventArgs args)
+    {
+        searchText = args.Value?.ToString() ?? string.Empty;
+        await ApplyFiltersAsync();
+    }
+
+    private async Task ApplyFiltersAsync()
+    {
+        currentPage = 1;
+        await LoadSalesAsync();
+    }
+
+    private async Task PreviousPageAsync()
+    {
+        if (currentPage <= 1)
+        {
+            return;
+        }
+
+        currentPage--;
+        await LoadSalesAsync();
+    }
+
+    private async Task NextPageAsync()
+    {
+        if (currentPage >= salesPage.TotalPages)
+        {
+            return;
+        }
+
+        currentPage++;
+        await LoadSalesAsync();
+    }
+
+    private void StartProduct()
+    {
+        productForm = new ProductFormModel();
+        editingProductId = null;
+        productIdToDelete = null;
+        showProductForm = true;
+        showGroupForm = false;
+        errorMessage = null;
+    }
+
+    private void StartEditProduct(Product product)
+    {
+        editingProductId = product.Id;
+        productForm = new ProductFormModel
+        {
+            ItemCode = product.ItemCode,
+            Name = product.Name,
+            ProductGroupId = product.ProductGroupId,
+            DefaultUnitCost = product.DefaultUnitCost,
+            DefaultSalePrice = product.DefaultSalePrice,
+            StockQuantity = product.StockQuantity,
+            FilterLifespanMonths = product.FilterLifespanMonths,
+            ReplacementProductId = product.ReplacementProductId
+        };
+        productIdToDelete = null;
+        showProductForm = true;
+        showGroupForm = false;
+        errorMessage = null;
+    }
+
+    private void CancelProductForm()
+    {
+        showProductForm = false;
+        productForm = new ProductFormModel();
+        editingProductId = null;
+    }
+
+    private async Task SaveProductAsync()
+    {
+        try
+        {
+            var product = new Product
+            {
+                Id = editingProductId ?? 0,
+                ItemCode = productForm.ItemCode.Trim(),
+                Name = productForm.Name.Trim(),
+                ProductGroupId = productForm.ProductGroupId,
+                DefaultUnitCost = productForm.DefaultUnitCost,
+                DefaultSalePrice = productForm.DefaultSalePrice,
+                StockQuantity = productForm.StockQuantity,
+                FilterLifespanMonths = productForm.FilterLifespanMonths,
+                ReplacementProductId = productForm.ReplacementProductId
+            };
+
+            var saved = editingProductId.HasValue
+                ? await CrmService.UpdateProductAsync(product)
+                : await CrmService.CreateProductAsync(product);
+
+            if (saved is null)
+            {
+                errorMessage = "This product no longer exists.";
+                return;
+            }
+
+            await LoadCatalogAsync();
+            CancelProductForm();
+            errorMessage = null;
+        }
+        catch
+        {
+            errorMessage = "Unable to save the product. Please try again.";
+        }
+    }
+
+    private async Task DeleteProductAsync(int id)
+    {
+        try
+        {
+            var deleted = await CrmService.DeleteProductAsync(id);
+            if (!deleted)
+            {
+                errorMessage = "This product cannot be deleted because it appears on sales records.";
+            }
+            else
+            {
+                await LoadCatalogAsync();
+                errorMessage = null;
+            }
+        }
+        catch
+        {
+            errorMessage = "Unable to delete the product. Please try again.";
+        }
+        finally
+        {
+            productIdToDelete = null;
+        }
+    }
+
+    private void StartGroup()
+    {
+        groupForm = new ProductGroupFormModel();
+        editingGroupId = null;
+        groupIdToDelete = null;
+        showGroupForm = true;
+        showProductForm = false;
+        errorMessage = null;
+    }
+
+    private void StartEditGroup(ProductGroup group)
+    {
+        editingGroupId = group.Id;
+        groupForm = new ProductGroupFormModel { GroupCode = group.GroupCode, Name = group.Name };
+        groupIdToDelete = null;
+        showGroupForm = true;
+        showProductForm = false;
+        errorMessage = null;
+    }
+
+    private void CancelGroupForm()
+    {
+        showGroupForm = false;
+        groupForm = new ProductGroupFormModel();
+        editingGroupId = null;
+    }
+
+    private async Task SaveGroupAsync()
+    {
+        try
+        {
+            var group = new ProductGroup
+            {
+                Id = editingGroupId ?? 0,
+                GroupCode = groupForm.GroupCode.Trim(),
+                Name = groupForm.Name.Trim()
+            };
+
+            var saved = editingGroupId.HasValue
+                ? await CrmService.UpdateProductGroupAsync(group)
+                : await CrmService.CreateProductGroupAsync(group);
+
+            if (saved is null)
+            {
+                errorMessage = "This product group no longer exists.";
+                return;
+            }
+
+            await LoadCatalogAsync();
+            CancelGroupForm();
+            errorMessage = null;
+        }
+        catch
+        {
+            errorMessage = "Unable to save the product group. Please try again.";
+        }
+    }
+
+    private async Task DeleteGroupAsync(int id)
+    {
+        try
+        {
+            var deleted = await CrmService.DeleteProductGroupAsync(id);
+            if (!deleted)
+            {
+                errorMessage = "This group cannot be deleted while it contains products.";
+            }
+            else
+            {
+                await LoadCatalogAsync();
+                errorMessage = null;
+            }
+        }
+        catch
+        {
+            errorMessage = "Unable to delete the product group. Please try again.";
+        }
+        finally
+        {
+            groupIdToDelete = null;
+        }
+    }
+
+    private static string FormatMoney(decimal value) => value.ToString("C2");
+
+    private sealed class ProductFormModel
+    {
+        [Required]
+        [MaxLength(50)]
+        public string ItemCode { get; set; } = string.Empty;
+
+        [Required]
+        [MaxLength(200)]
+        public string Name { get; set; } = string.Empty;
+
+        [Range(1, int.MaxValue, ErrorMessage = "Please select a product group.")]
+        public int ProductGroupId { get; set; }
+
+        [Range(0, 1_000_000_000)]
+        public decimal DefaultUnitCost { get; set; }
+
+        [Range(0, 1_000_000_000)]
+        public decimal DefaultSalePrice { get; set; }
+
+        [Range(0, int.MaxValue)]
+        public int StockQuantity { get; set; }
+
+        [Range(1, 240)]
+        public int? FilterLifespanMonths { get; set; }
+
+        public int? ReplacementProductId { get; set; }
+    }
+
+    private sealed class ProductGroupFormModel
+    {
+        [Required]
+        [MaxLength(50)]
+        public string GroupCode { get; set; } = string.Empty;
+
+        [Required]
+        [MaxLength(100)]
+        public string Name { get; set; } = string.Empty;
+    }
+}

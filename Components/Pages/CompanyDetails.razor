@@ -1,0 +1,268 @@
+@page "/companies/{Id:int}"
+@rendermode InteractiveServer
+@attribute [Authorize]
+
+@using System.Text.RegularExpressions
+@using DemoCrm.Models
+
+@inject ICrmService CrmService
+
+<PageTitle>Company details</PageTitle>
+
+<div class="d-flex flex-wrap justify-content-between align-items-end mb-4 gap-2">
+    <div>
+        <h1 class="h3 mb-1">Company details</h1>
+        <p class="text-muted mb-0">Contacts and deals linked to this company.</p>
+    </div>
+    <a class="btn btn-outline-secondary btn-sm" href="/companies">Back to companies</a>
+</div>
+
+@if (isLoading)
+{
+    <div class="text-center py-5">
+        <div class="spinner-border text-primary" role="status">
+            <span class="visually-hidden">Loading company...</span>
+        </div>
+    </div>
+}
+else if (company is null)
+{
+    <div class="alert alert-warning">This company could not be found. It may have been deleted.</div>
+}
+else
+{
+    <div class="card shadow-sm mb-4">
+        <div class="card-header bg-white fw-semibold d-flex justify-content-between align-items-center">
+            <span>Company information</span>
+            <span class="badge bg-primary">@(company.Contacts.Count) @(company.Contacts.Count == 1 ? "contact" : "contacts")</span>
+        </div>
+        <div class="card-body">
+            <div class="row g-3">
+                <div class="col-md-6">
+                    <span class="text-muted small d-block">Name</span>
+                    <span class="fw-semibold">@company.Name</span>
+                </div>
+                <div class="col-md-6">
+                    <span class="text-muted small d-block">Industry</span>
+                    <span>@(company.Industry ?? "—")</span>
+                </div>
+                <div class="col-md-6">
+                    <span class="text-muted small d-block">Phone</span>
+                    <span>@(company.Phone ?? "—")</span>
+                </div>
+                <div class="col-md-6">
+                    <span class="text-muted small d-block">Website</span>
+                    @if (!string.IsNullOrWhiteSpace(company.Website))
+                    {
+                        <a href="@company.Website" target="_blank" rel="noopener noreferrer">@company.Website</a>
+                    }
+                    else
+                    {
+                        <span class="text-muted">—</span>
+                    }
+                </div>
+                <div class="col-12">
+                    <span class="text-muted small d-block">Address</span>
+                    <span>@(company.Address ?? "—")</span>
+                </div>
+                <div class="col-12">
+                    <span class="text-muted small d-block">Added</span>
+                    <span>@company.CreatedAtUtc.ToString("dd MMM yyyy")</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="row g-4">
+        <div class="col-12 col-lg-6">
+            <div class="card shadow-sm h-100">
+                <div class="card-header bg-white fw-semibold">Contacts</div>
+                <div class="table-responsive">
+                    <table class="table table-hover mb-0 align-middle">
+                        <thead class="table-light">
+                            <tr>
+                                <th>Name</th>
+                                <th>Email</th>
+                                <th>Job title</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @if (company.Contacts.Count == 0)
+                            {
+                                <tr><td colspan="3" class="text-center text-muted py-4">No contacts linked yet.</td></tr>
+                            }
+                            else
+                            {
+                                @foreach (var contact in company.Contacts)
+                                {
+                                    <tr @key="contact.Id">
+                                        <td>
+                                            <a href="/contacts/@contact.Id" class="fw-semibold link-primary">
+                                                @contact.FirstName @contact.LastName
+                                            </a>
+                                        </td>
+                                        <td>@(contact.Email ?? "—")</td>
+                                        <td>@(contact.JobTitle ?? "—")</td>
+                                    </tr>
+                                }
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-12 col-lg-6">
+            <div class="card shadow-sm h-100">
+                <div class="card-header bg-white fw-semibold">Deals</div>
+                <div class="table-responsive">
+                    <table class="table table-hover mb-0 align-middle">
+                        <thead class="table-light">
+                            <tr>
+                                <th>Title</th>
+                                <th class="text-end">Amount</th>
+                                <th>Stage</th>
+                                <th>Expected close</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @if (company.Deals.Count == 0)
+                            {
+                                <tr><td colspan="4" class="text-center text-muted py-4">No deals linked yet.</td></tr>
+                            }
+                            else
+                            {
+                                @foreach (var deal in company.Deals)
+                                {
+                                    <tr @key="deal.Id">
+                                        <td class="fw-semibold">@deal.Title</td>
+                                        <td class="text-end">@deal.Amount.ToString("C2")</td>
+                                        <td><span class="badge @StageBadgeClass(deal.Stage)">@SplitCamel(deal.Stage.ToString())</span></td>
+                                        <td>@(deal.ExpectedCloseDate?.ToString("dd MMM yyyy") ?? "—")</td>
+                                    </tr>
+                                }
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card shadow-sm mb-4">
+        <div class="card-header bg-white fw-semibold d-flex justify-content-between align-items-center">
+            <span>Installed Filtration Units &amp; Filter Age</span>
+            <span class="badge bg-info text-dark">@filterAssets.Count active</span>
+        </div>
+        <div class="table-responsive">
+            <table class="table table-hover mb-0 align-middle">
+                <thead class="table-light">
+                    <tr>
+                        <th>Device</th>
+                        <th>Replacement cartridge</th>
+                        <th>Installed</th>
+                        <th>Last filter changed</th>
+                        <th>Next filter due</th>
+                        <th>Status</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (filterAssets.Count == 0)
+                    {
+                        <tr><td colspan="6" class="text-center text-muted py-4">No filtration units installed for this customer.</td></tr>
+                    }
+                    else
+                    {
+                        @foreach (var asset in filterAssets)
+                        {
+                            <tr @key="asset.Id">
+                                <td class="fw-semibold">@(asset.DeviceProduct?.Name ?? "Filtration system")</td>
+                                <td>@(asset.ReplacementProduct?.ItemCode ?? "—") @(asset.ReplacementProduct?.Name ?? "")</td>
+                                <td>@asset.InstalledDate.ToString("dd MMM yyyy")</td>
+                                <td>@asset.LastFilterChangedDate.ToString("dd MMM yyyy")</td>
+                                <td>@asset.NextFilterDueDate.ToString("dd MMM yyyy")</td>
+                                <td>
+                                    <span class="badge @DueBadgeClass(DaysUntil(asset.NextFilterDueDate))">
+                                        @DueLabel(DaysUntil(asset.NextFilterDueDate))
+                                    </span>
+                                </td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+
+    private Company? company;
+    private IReadOnlyList<CustomerFilterAsset> filterAssets = Array.Empty<CustomerFilterAsset>();
+    private bool isLoading = true;
+    private int loadedId;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (!isLoading && loadedId == Id)
+        {
+            return;
+        }
+
+        loadedId = Id;
+        isLoading = true;
+        try
+        {
+            var companyTask = CrmService.GetCompanyByIdAsync(Id);
+            var assetsTask = CrmService.GetFilterAssetsByCompanyIdAsync(Id);
+            await Task.WhenAll(companyTask, assetsTask);
+            company = companyTask.Result;
+            filterAssets = assetsTask.Result;
+        }
+        catch
+        {
+            company = null;
+            filterAssets = Array.Empty<CustomerFilterAsset>();
+        }
+        isLoading = false;
+    }
+
+    private static int DaysUntil(DateTime dueDateUtc) =>
+        (dueDateUtc.Date - DateTime.UtcNow.Date).Days;
+
+    private static string DueLabel(int days)
+    {
+        if (days < 0)
+        {
+            return $"{Math.Abs(days)}d overdue";
+        }
+
+        return days == 0 ? "Due today" : $"{days}d left";
+    }
+
+    private static string DueBadgeClass(int days)
+    {
+        if (days <= 0)
+        {
+            return "bg-danger";
+        }
+
+        return days <= 7 ? "bg-warning text-dark" : "bg-info text-dark";
+    }
+
+    private static string SplitCamel(string value) =>
+        Regex.Replace(value, "(?<!^)([A-Z])", " $1");
+
+    private static string StageBadgeClass(DealStage stage) => stage switch
+    {
+        DealStage.Lead => "bg-secondary",
+        DealStage.Qualified => "bg-info text-dark",
+        DealStage.Proposal => "bg-primary",
+        DealStage.Negotiation => "bg-warning text-dark",
+        DealStage.ClosedWon => "bg-success",
+        DealStage.ClosedLost => "bg-danger",
+        _ => "bg-secondary"
+    };
+}

@@ -1,0 +1,386 @@
+@page "/reports"
+@rendermode InteractiveServer
+@attribute [Authorize]
+
+@using System.Globalization
+@using System.Text.RegularExpressions
+@using DemoCrm.Models
+@using DemoCrm.Models.DTOs
+@using DemoCrm.Services
+@using Microsoft.AspNetCore.Authorization
+
+@inject ICrmService CrmService
+
+<PageTitle>Sales Reports</PageTitle>
+
+<div class="d-flex flex-wrap justify-content-between align-items-end mb-4 gap-2">
+    <div>
+        <h1 class="h3 mb-1">Sales Reports</h1>
+        <p class="text-muted mb-0">Track revenue trends, pipeline value, and win performance.</p>
+    </div>
+</div>
+
+<div class="card shadow-sm mb-4">
+    <div class="card-body py-2">
+        <div class="d-flex flex-wrap align-items-center gap-2">
+            <span class="text-muted small me-1">Date range:</span>
+            <div class="btn-group" role="group" aria-label="Date range filter">
+                <button type="button"
+                        class="btn btn-sm @RangeButtonClass(ReportRange.Last30Days)"
+                        @onclick="() => SetRangeAsync(ReportRange.Last30Days)">
+                    Last 30 Days
+                </button>
+                <button type="button"
+                        class="btn btn-sm @RangeButtonClass(ReportRange.Last6Months)"
+                        @onclick="() => SetRangeAsync(ReportRange.Last6Months)">
+                    Last 6 Months
+                </button>
+                <button type="button"
+                        class="btn btn-sm @RangeButtonClass(ReportRange.AllTime)"
+                        @onclick="() => SetRangeAsync(ReportRange.AllTime)">
+                    All Time
+                </button>
+            </div>
+            @if (report is not null)
+            {
+                <span class="text-muted small ms-auto">@RangeDescription()</span>
+            }
+        </div>
+    </div>
+</div>
+
+@if (isLoading)
+{
+    <div class="text-center py-5">
+        <div class="spinner-border text-primary" role="status">
+            <span class="visually-hidden">Loading reports...</span>
+        </div>
+    </div>
+}
+else if (loadError is not null)
+{
+    <div class="alert alert-danger" role="alert">@loadError</div>
+}
+else if (report is null)
+{
+    <div class="alert alert-warning" role="alert">No report data is available.</div>
+}
+else
+{
+    <div class="row g-3 mb-4">
+        <div class="col-12 col-sm-6 col-xl-3">
+            <div class="card border-primary shadow-sm h-100">
+                <div class="card-body">
+                    <div class="text-muted small">Win Rate</div>
+                    <h2 class="card-title mt-2 mb-0">@report.WinRatePercentage.ToString("0.#")%</h2>
+                    <div class="text-muted small mt-1">Closed won / total closed deals</div>
+                </div>
+            </div>
+        </div>
+        <div class="col-12 col-sm-6 col-xl-3">
+            <div class="card shadow-sm h-100">
+                <div class="card-body">
+                    <div class="text-muted small">Average Deal Size</div>
+                    <h2 class="card-title mt-2 mb-0">@FormatMoney(report.AverageDealSize)</h2>
+                    <div class="text-muted small mt-1">Across deals in selected period</div>
+                </div>
+            </div>
+        </div>
+        <div class="col-12 col-sm-6 col-xl-3">
+            <div class="card border-info shadow-sm h-100">
+                <div class="card-body">
+                    <div class="text-muted small">Total Pipeline Value</div>
+                    <h2 class="card-title mt-2 mb-0">@FormatMoney(report.TotalPipelineValue)</h2>
+                    <div class="text-muted small mt-1">Open deals (not closed)</div>
+                </div>
+            </div>
+        </div>
+        <div class="col-12 col-sm-6 col-xl-3">
+            <div class="card border-success shadow-sm h-100">
+                <div class="card-body">
+                    <div class="text-muted small">Total Won Revenue</div>
+                    <h2 class="card-title mt-2 mb-0">@FormatMoney(report.TotalWonRevenue)</h2>
+                    <div class="text-muted small mt-1">Closed won deals in period</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="row g-4 mb-4">
+        <div class="col-12 col-xl-7">
+            <div class="card shadow-sm h-100">
+                <div class="card-header fw-semibold bg-white">Monthly Won Revenue</div>
+                <div class="card-body">
+                    @if (report.MonthlyRevenue.Count == 0)
+                    {
+                        <div class="text-center text-muted py-4">No revenue data for this period.</div>
+                    }
+                    else
+                    {
+                        var maxMonthly = report.MonthlyRevenue.Max(m => m.Amount);
+                        if (maxMonthly <= 0m)
+                        {
+                            <div class="text-center text-muted py-4">No won revenue recorded in this period.</div>
+                        }
+                        else
+                        {
+                            <div class="d-flex align-items-end gap-2 border-bottom pb-2" style="height: 220px;">
+                                @foreach (var point in report.MonthlyRevenue)
+                                {
+                                    var heightPct = point.Amount <= 0m ? 2 : (int)Math.Max(4, Math.Round((double)(point.Amount / maxMonthly) * 100d));
+                                    <div class="flex-fill d-flex flex-column align-items-center justify-content-end h-100" title="@point.Label: @FormatMoney(point.Amount)">
+                                        <div class="small text-muted mb-1">@FormatCompactMoney(point.Amount)</div>
+                                        <div class="w-100 rounded-top bg-primary" style="height: @heightPct%; min-height: 4px;"></div>
+                                    </div>
+                                }
+                            </div>
+                            <div class="d-flex gap-2 mt-2">
+                                @foreach (var point in report.MonthlyRevenue)
+                                {
+                                    <div class="flex-fill text-center small text-muted text-truncate" title="@point.Label">@ShortMonthLabel(point)</div>
+                                }
+                            </div>
+                        }
+                    }
+                </div>
+            </div>
+        </div>
+
+        <div class="col-12 col-xl-5">
+            <div class="card shadow-sm h-100">
+                <div class="card-header fw-semibold bg-white">Win vs. Loss Ratio</div>
+                <div class="card-body">
+                    @{
+                        var wonCount = report.ClosedWonCount;
+                        var lostCount = report.ClosedLostCount;
+                        var closedCount = wonCount + lostCount;
+                    }
+                    @if (closedCount == 0)
+                    {
+                        <div class="text-center text-muted py-4">No closed deals in this period.</div>
+                    }
+                    else
+                    {
+                        var wonPct = Math.Round(wonCount * 100.0 / closedCount, 1);
+                        var lostPct = Math.Round(100.0 - wonPct, 1);
+                        <div class="progress mb-3" style="height: 1.75rem;">
+                            <div class="progress-bar bg-success" role="progressbar"
+                                 style="width: @wonPct.ToString("0.#", CultureInfo.InvariantCulture)%"
+                                 aria-valuenow="@wonPct.ToString("0.#", CultureInfo.InvariantCulture)" aria-valuemin="0" aria-valuemax="100">
+                                @wonPct.ToString("0.#")%
+                            </div>
+                            <div class="progress-bar bg-danger" role="progressbar"
+                                 style="width: @lostPct.ToString("0.#", CultureInfo.InvariantCulture)%"
+                                 aria-valuenow="@lostPct.ToString("0.#", CultureInfo.InvariantCulture)" aria-valuemin="0" aria-valuemax="100">
+                                @lostPct.ToString("0.#")%
+                            </div>
+                        </div>
+                        <div class="row g-2 small">
+                            <div class="col-6">
+                                <div class="border rounded p-2 h-100">
+                                    <div class="d-flex align-items-center gap-2 mb-1">
+                                        <span class="badge bg-success">Won</span>
+                                        <span class="fw-semibold">@wonCount</span>
+                                    </div>
+                                    <div class="text-muted">@wonPct.ToString("0.#")% of closed deals</div>
+                                    <div class="text-muted">Revenue: @FormatMoney(report.TotalWonRevenue)</div>
+                                </div>
+                            </div>
+                            <div class="col-6">
+                                <div class="border rounded p-2 h-100">
+                                    <div class="d-flex align-items-center gap-2 mb-1">
+                                        <span class="badge bg-danger">Lost</span>
+                                        <span class="fw-semibold">@lostCount</span>
+                                    </div>
+                                    <div class="text-muted">@lostPct.ToString("0.#")% of closed deals</div>
+                                    <div class="text-muted">Value: @FormatMoney(StageValue(report, DealStage.ClosedLost))</div>
+                                </div>
+                            </div>
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="row g-4">
+        <div class="col-12 col-xl-7">
+            <div class="card shadow-sm h-100">
+                <div class="card-header fw-semibold bg-white">Pipeline Value by Stage</div>
+                <div class="card-body">
+                    @{
+                        var stageMax = report.RevenueByStage.Values.DefaultIfEmpty(0m).Max();
+                    }
+                    @if (stageMax <= 0m && report.RevenueByStage.Values.All(v => v == 0m))
+                    {
+                        <div class="text-center text-muted py-4">No deal value for this period.</div>
+                    }
+                    else
+                    {
+                        <div class="vstack gap-3">
+                            @foreach (var stage in Enum.GetValues<DealStage>())
+                            {
+                                var value = StageValue(report, stage);
+                                var pct = stageMax <= 0m ? 0 : (int)Math.Round((double)(value / stageMax) * 100d);
+                                <div>
+                                    <div class="d-flex justify-content-between align-items-center mb-1 gap-2">
+                                        <span class="small fw-semibold">@SplitCamel(stage.ToString())</span>
+                                        <span class="small text-muted">@FormatMoney(value)</span>
+                                    </div>
+                                    <div class="progress" style="height: 0.9rem;">
+                                        <div class="progress-bar @StageProgressClass(stage)"
+                                             role="progressbar"
+                                             style="width: @pct%"
+                                             aria-valuenow="@pct" aria-valuemin="0" aria-valuemax="100"></div>
+                                    </div>
+                                </div>
+                            }
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+
+        <div class="col-12 col-xl-5">
+            <div class="card shadow-sm h-100">
+                <div class="card-header fw-semibold bg-white">Top 5 Accounts by Revenue</div>
+                <div class="table-responsive">
+                    <table class="table table-hover mb-0 align-middle">
+                        <thead class="table-light">
+                            <tr>
+                                <th style="width: 3rem;">#</th>
+                                <th>Company</th>
+                                <th class="text-end">Won Revenue</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @if (report.TopCompaniesByRevenue.Count == 0)
+                            {
+                                <tr><td colspan="3" class="text-center text-muted py-4">No won revenue in this period.</td></tr>
+                            }
+                            else
+                            {
+                                var rank = 1;
+                                @foreach (var company in report.TopCompaniesByRevenue)
+                                {
+                                    <tr @key="company.CompanyName">
+                                        <td class="text-muted">@rank</td>
+                                        <td class="fw-semibold">@company.CompanyName</td>
+                                        <td class="text-end">@FormatMoney(company.Revenue)</td>
+                                    </tr>
+                                    rank++;
+                                }
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private enum ReportRange
+    {
+        Last30Days,
+        Last6Months,
+        AllTime
+    }
+
+    private SalesReportDto? report;
+    private ReportRange selectedRange = ReportRange.Last6Months;
+    private bool isLoading = true;
+    private string? loadError;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadReportAsync();
+    }
+
+    private async Task SetRangeAsync(ReportRange range)
+    {
+        if (selectedRange == range && report is not null)
+        {
+            return;
+        }
+
+        selectedRange = range;
+        await LoadReportAsync();
+    }
+
+    private async Task LoadReportAsync()
+    {
+        isLoading = true;
+        loadError = null;
+
+        try
+        {
+            var (start, end) = GetDateRange(selectedRange);
+            report = await CrmService.GetSalesReportAsync(start, end);
+        }
+        catch
+        {
+            loadError = "Unable to load sales reports. Please try again.";
+            report = null;
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private static (DateTime? Start, DateTime? End) GetDateRange(ReportRange range)
+    {
+        var now = DateTime.UtcNow;
+        return range switch
+        {
+            ReportRange.Last30Days => (now.AddDays(-30), now),
+            ReportRange.Last6Months => (new DateTime(now.Year, now.Month, 1, 0, 0, 0, DateTimeKind.Utc).AddMonths(-5), now),
+            ReportRange.AllTime => (null, null),
+            _ => (null, null)
+        };
+    }
+
+    private string RangeDescription() => selectedRange switch
+    {
+        ReportRange.Last30Days => "Showing data from the last 30 days.",
+        ReportRange.Last6Months => "Showing data from the last 6 months.",
+        ReportRange.AllTime => "Showing all-time data.",
+        _ => string.Empty
+    };
+
+    private string RangeButtonClass(ReportRange range) =>
+        selectedRange == range ? "btn-primary" : "btn-outline-primary";
+
+    private static decimal StageValue(SalesReportDto report, DealStage stage) =>
+        report.RevenueByStage.TryGetValue(stage, out var value) ? value : 0m;
+
+    private static string FormatMoney(decimal value) => value.ToString("C2");
+
+    private static string FormatCompactMoney(decimal value)
+    {
+        if (value >= 1_000_000m) return (value / 1_000_000m).ToString("0.#") + "M";
+        if (value >= 1_000m) return (value / 1_000m).ToString("0.#") + "K";
+        if (value == 0m) return "0";
+        return value.ToString("0.#");
+    }
+
+    private static string ShortMonthLabel(MonthlyRevenueItemDto point)
+    {
+        var date = new DateTime(point.Year, point.Month, 1);
+        return date.ToString("MMM", CultureInfo.InvariantCulture);
+    }
+
+    private static string SplitCamel(string value) =>
+        Regex.Replace(value, "(?<!^)([A-Z])", " $1");
+
+    private static string StageProgressClass(DealStage stage) => stage switch
+    {
+        DealStage.Qualified => "bg-info",
+        DealStage.Proposal => "bg-primary",
+        DealStage.Negotiation => "bg-warning",
+        DealStage.ClosedWon => "bg-success",
+        DealStage.ClosedLost => "bg-danger",
+        _ => "bg-secondary"
+    };
+}
