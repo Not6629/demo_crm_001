@@ -1,0 +1,113 @@
+@page "/store/confirmation/{PurchaseOrderNumber}"
+@using DemoCrm.Models
+@rendermode InteractiveServer
+@layout Layout.StoreLayout
+@attribute [AllowAnonymous]
+
+@inject ICrmService CrmService
+
+<PageTitle>Order @PurchaseOrderNumber | HYDRATE+ Store</PageTitle>
+
+@if (isLoading)
+{
+    <div class="store-empty-state">Loading your order…</div>
+}
+else if (order is null)
+{
+    <div class="store-empty-state">
+        <h1>Order not found</h1>
+        <p>We could not find a storefront order with that number.</p>
+        <a class="store-btn" href="/store">Back to the store</a>
+    </div>
+}
+else
+{
+    <section class="store-confirmation-card">
+        <div class="store-confirmation-icon" aria-hidden="true">✓</div>
+        <h1>@(order.Mode == OrderMode.B2C ? "Payment complete" : "Quote requested")</h1>
+        <p class="store-checkout-intro">
+            @(order.Mode == OrderMode.B2C
+                ? "Thanks for your order. We have recorded the purchase and reserved your stock."
+                : "Thanks for your interest. Our sales team will review the bulk quote and contact you shortly.")
+        </p>
+
+        <div class="store-status-note @(order.Mode == OrderMode.B2B ? "is-quote" : null)">
+            @if (order.Mode == OrderMode.B2C)
+            {
+                <strong>Order @order.PurchaseOrderNumber · @order.Stage</strong>
+                <br />
+                <span>Stock has been deducted and a filter asset has been registered where applicable.</span>
+            }
+            else
+            {
+                <strong>Quote @order.PurchaseOrderNumber · @order.Stage</strong>
+                <br />
+                <span>No stock has been deducted yet. Inventory will be reserved when the quote is approved in the CRM.</span>
+            }
+        </div>
+
+        <div class="store-confirmation-meta">
+            <div><span>Order number</span><strong>@order.PurchaseOrderNumber</strong></div>
+            <div><span>Placed on</span><strong>@order.PurchaseDate.ToString("dd MMM yyyy, HH:mm") UTC</strong></div>
+            <div><span>Customer</span><strong>@order.CustomerName</strong></div>
+            @if (order.CompanyName is not null)
+            {
+                <div><span>Company</span><strong>@order.CompanyName</strong></div>
+            }
+            @if (order.Email is not null)
+            {
+                <div><span>Email</span><strong>@order.Email</strong></div>
+            }
+        </div>
+
+        <h2>Items</h2>
+        @foreach (var item in order.Items)
+        {
+            <div class="store-summary-item">
+                <div>
+                    <p>@item.ProductName</p>
+                    <small>@item.ItemCode · @item.Quantity × ฿@item.UnitPrice.ToString("N2")</small>
+                </div>
+                <strong>฿@item.LineTotal.ToString("N2")</strong>
+            </div>
+        }
+
+        <div class="store-summary-line is-total">
+            <span>@(order.Mode == OrderMode.B2C ? "Amount paid" : "Quoted total")</span>
+            <span>฿@order.Total.ToString("N2")</span>
+        </div>
+
+        @if (!string.IsNullOrWhiteSpace(order.Notes))
+        {
+            <h2 style="margin-top: 1.5rem;">Order notes</h2>
+            <p class="store-purchase-description">@order.Notes</p>
+        }
+
+        <div class="store-hero-actions">
+            <a class="store-btn" href="/store">Continue shopping</a>
+            <a class="store-btn store-btn-outline" href="/store/checkout">Start another order</a>
+        </div>
+    </section>
+}
+
+@code {
+    [Parameter]
+    public string PurchaseOrderNumber { get; set; } = string.Empty;
+
+    private StoreOrderConfirmationDto? order;
+    private bool isLoading = true;
+    private string? loadedNumber;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (loadedNumber == PurchaseOrderNumber)
+        {
+            return;
+        }
+
+        loadedNumber = PurchaseOrderNumber;
+        isLoading = true;
+        order = await CrmService.GetStorefrontOrderAsync(PurchaseOrderNumber);
+        isLoading = false;
+    }
+}

@@ -1,0 +1,194 @@
+@page "/store/checkout"
+@using DemoCrm.Models
+@rendermode InteractiveServer
+@layout Layout.StoreLayout
+@attribute [AllowAnonymous]
+
+@inject ICrmService CrmService
+@inject StoreCartService Cart
+@inject NavigationManager Navigation
+
+<PageTitle>Checkout | HYDRATE+ Store</PageTitle>
+
+<div class="store-checkout-layout">
+    <section class="store-checkout-card">
+        <h1>Checkout</h1>
+        <p class="store-checkout-intro">Choose how you would like to order. Instant purchases are paid and shipped now; bulk quotes are reviewed by our sales team.</p>
+
+        @if (Cart.Items.Count == 0)
+        {
+            <div class="store-empty-state">
+                <p>Your cart is empty, so there is nothing to check out yet.</p>
+                <a class="store-btn" href="/store">Browse products</a>
+            </div>
+        }
+        else
+        {
+            <div class="store-mode-switch" role="group" aria-label="Order mode">
+                <button type="button" class="store-mode-option @(form.Mode == OrderMode.B2C ? "is-active" : null)"
+                        @onclick="() => form.Mode = OrderMode.B2C">
+                    <strong>◉ Individual / Instant</strong>
+                    <small>Pay now, ship now. Creates a WEB order and deducts stock immediately.</small>
+                </button>
+                <button type="button" class="store-mode-option @(form.Mode == OrderMode.B2B ? "is-active" : null)"
+                        @onclick="() => form.Mode = OrderMode.B2B">
+                    <strong>◎ Business / Bulk quote</strong>
+                    <small>We prepare a proposal in the CRM. Stock is untouched until approval.</small>
+                </button>
+            </div>
+
+            <EditForm Model="form" OnValidSubmit="PlaceOrderAsync">
+                <DataAnnotationsValidator />
+                <ValidationSummary class="store-validation" />
+
+                <div class="store-form-grid">
+                    <div class="store-form-field">
+                        <label for="checkout-email">Email</label>
+                        <InputText id="checkout-email" class="store-input" @bind-Value="form.Email" />
+                    </div>
+                    <div class="store-form-field">
+                        <label for="checkout-phone">Phone</label>
+                        <InputText id="checkout-phone" class="store-input" @bind-Value="form.Phone" />
+                    </div>
+
+                    @if (form.Mode == OrderMode.B2C)
+                    {
+                        <div class="store-form-field store-form-field-full">
+                            <label for="checkout-name">Full name</label>
+                            <InputText id="checkout-name" class="store-input" @bind-Value="form.FullName" />
+                        </div>
+                        <div class="store-form-field store-form-field-full">
+                            <label for="checkout-address">Shipping address</label>
+                            <InputText id="checkout-address" class="store-input" @bind-Value="form.ShippingAddress" />
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="store-form-field">
+                            <label for="checkout-company">Company name</label>
+                            <InputText id="checkout-company" class="store-input" @bind-Value="form.CompanyName" />
+                        </div>
+                        <div class="store-form-field">
+                            <label for="checkout-tax">Tax ID (optional)</label>
+                            <InputText id="checkout-tax" class="store-input" @bind-Value="form.TaxId" />
+                        </div>
+                        <div class="store-form-field store-form-field-full">
+                            <label for="checkout-contact">Contact name</label>
+                            <InputText id="checkout-contact" class="store-input" @bind-Value="form.ContactName" />
+                        </div>
+                        <div class="store-form-field store-form-field-full">
+                            <label for="checkout-notes">Notes for our sales team (optional)</label>
+                            <InputTextArea id="checkout-notes" class="store-textarea" @bind-Value="form.Notes" />
+                        </div>
+                    }
+                </div>
+
+                @if (errorMessage is not null)
+                {
+                    <div class="store-validation" role="alert">@errorMessage</div>
+                }
+
+                <button type="submit" class="store-btn store-btn-block store-add-to-cart" disabled="@isSubmitting">
+                    @SubmitLabel
+                </button>
+            </EditForm>
+        }
+    </section>
+
+    <aside class="store-summary-card">
+        <h2>Order summary</h2>
+        @foreach (var item in Cart.Items)
+        {
+            <div class="store-summary-item">
+                <img class="store-summary-thumb" src="@StorefrontUi.PrimaryImage(item.ImageUrl)" alt="" />
+                <div>
+                    <p>@item.Name</p>
+                    <small>@item.Quantity × ฿@item.UnitPrice.ToString("N2")</small>
+                </div>
+                <strong>฿@item.LineTotal.ToString("N2")</strong>
+            </div>
+        }
+
+        <div class="store-summary-line">
+            <span>Subtotal</span><span>฿@Cart.Subtotal.ToString("N2")</span>
+        </div>
+        @if (Cart.IsHydratePromoApplied)
+        {
+            <div class="store-summary-line">
+                <span class="store-discount">HYDRATE5 (5%)</span>
+                <span class="store-discount">−฿@Cart.Discount.ToString("N2")</span>
+            </div>
+        }
+
+        <label class="store-field-label" for="checkout-promo">Promo code</label>
+        <div class="store-inline-form">
+            <input id="checkout-promo" class="store-input" placeholder="HYDRATE5" aria-label="Promo code"
+                   @bind="promoCode" @bind:event="oninput" />
+            <button type="button" class="store-btn store-btn-quiet" @onclick="ApplyPromo">Apply</button>
+        </div>
+        @if (promoMessage is not null)
+        {
+            <p class="store-help @(promoIsValid ? "is-success" : "is-error")">@promoMessage</p>
+        }
+
+        <div class="store-summary-line is-total">
+            <span>Total</span><span>฿@Cart.Total.ToString("N2")</span>
+        </div>
+        <p class="store-purchase-note">Prices in Thai Baht. Shipping is confirmed by our team after checkout.</p>
+    </aside>
+</div>
+
+@code {
+    private readonly StoreCheckoutForm form = new();
+    private string? promoCode;
+    private string? promoMessage;
+    private bool promoIsValid;
+    private string? errorMessage;
+    private bool isSubmitting;
+
+    private string SubmitLabel => isSubmitting
+        ? "Placing your order…"
+        : form.Mode == OrderMode.B2C
+            ? $"Pay ฿{Cart.Total.ToString("N2")} now"
+            : $"Request quote · ฿{Cart.Total.ToString("N2")}";
+
+    protected override void OnInitialized()
+    {
+        promoCode = Cart.PromoCode;
+        promoIsValid = Cart.IsHydratePromoApplied;
+        if (promoIsValid)
+        {
+            promoMessage = "HYDRATE5 applied — 5% off your order.";
+        }
+    }
+
+    private void ApplyPromo()
+    {
+        promoIsValid = Cart.ApplyPromo(promoCode);
+        promoMessage = promoIsValid
+            ? "HYDRATE5 applied — 5% off your order."
+            : "That code is not valid. Try HYDRATE5.";
+    }
+
+    private async Task PlaceOrderAsync()
+    {
+        errorMessage = null;
+        isSubmitting = true;
+        try
+        {
+            form.PromoCode = Cart.PromoCode;
+            var request = form.ToRequest(Cart.Items);
+            var result = await CrmService.PlaceStorefrontOrderAsync(request);
+            Cart.Clear();
+            Navigation.NavigateTo($"/store/confirmation/{Uri.EscapeDataString(result.PurchaseOrderNumber)}");
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+        {
+            errorMessage = ex.Message;
+        }
+        finally
+        {
+            isSubmitting = false;
+        }
+    }
+}

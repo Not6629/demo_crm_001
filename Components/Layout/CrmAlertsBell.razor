@@ -11,14 +11,14 @@
     </div>
 }
 <div class="dropdown">
-    <button class="btn btn-sm btn-outline-secondary position-relative" type="button"
+    <button class="btn btn-sm btn-outline-secondary position-relative" style="line-height:20px" type="button"
             aria-label="Stale deal and filter renewal notifications" aria-expanded="@showNotifications"
             title="Stale deals & filter renewals" @onclick="ToggleNotificationsAsync">
         <span aria-hidden="true" style="font-size: 1.1rem;">🔔</span>
         <span class="small ms-1">Alerts</span>
         @if (TotalAlerts > 0)
         {
-            <span class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger">
+            <span class="position-absolute top-0 mt-1 start-100 translate-middle badge rounded-pill bg-danger">
                 @TotalAlerts
                 <span class="visually-hidden">active alerts</span>
             </span>

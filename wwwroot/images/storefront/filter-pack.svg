@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 800" role="img" aria-label="Alkaline filter replacement pack">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1b1b1b"/><stop offset="1" stop-color="#0d0d0d"/>
+    </linearGradient>
+  </defs>
+  <rect width="800" height="800" fill="url(#bg)"/>
+  <circle cx="400" cy="350" r="280" fill="#58c882" opacity="0.06"/>
+  <g transform="translate(225 180)">
+    <rect x="0" y="0" width="350" height="360" rx="34" fill="#232323" stroke="#3f3f46" stroke-width="4"/>
+    <rect x="34" y="44" width="282" height="160" rx="24" fill="#111827"/>
+    <circle cx="175" cy="124" r="62" fill="none" stroke="#58c882" stroke-width="14"/>
+    <path d="M145 126l22 22 46-52" fill="none" stroke="#58c882" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="175" y="276" fill="#ffffff" font-family="Arial" font-size="32" font-weight="bold" text-anchor="middle">ALK600 PACK</text>
+    <text x="175" y="314" fill="#9ca3af" font-family="Arial" font-size="20" text-anchor="middle" letter-spacing="3">6 MONTH SUPPLY</text>
+  </g>
+  <text x="400" y="700" fill="#ffffff" font-family="Arial" font-size="34" font-weight="bold" text-anchor="middle">REMINERALISE DAILY</text>
+  <text x="400" y="744" fill="#58c882" font-family="Arial" font-size="22" text-anchor="middle" letter-spacing="3">AQUAPURE FILTERS</text>
+</svg>

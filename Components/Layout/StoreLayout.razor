@@ -1,0 +1,72 @@
+@using DemoCrm.Models
+@inherits LayoutComponentBase
+
+@inject ICrmService CrmService
+@inject NavigationManager Navigation
+
+<div class="storefront">
+    <header class="storefront-header">
+        <nav class="storefront-nav" aria-label="Store navigation">
+            <a class="storefront-brand" href="/store">
+                <span class="storefront-brand-mark" aria-hidden="true">◈</span>
+                <span>HYDRATE+<small>STORE</small></span>
+            </a>
+
+            <div class="storefront-categories">
+                <a href="/store" class="@(CurrentGroup is null ? "is-active" : null)">All products</a>
+                @foreach (var group in categories)
+                {
+                    <a href="/store?group=@Uri.EscapeDataString(group.GroupCode)"
+                       class="@(CurrentGroup == group.GroupCode ? "is-active" : null)">@group.Name</a>
+                }
+            </div>
+
+            <div class="storefront-header-actions">
+                <StoreCartDrawer />
+            </div>
+        </nav>
+    </header>
+
+    <main class="storefront-main">
+        @Body
+    </main>
+
+    <footer class="store-footer">
+        <div class="store-footer-inner">
+            <span>© @DateTime.UtcNow.Year HYDRATE+ Store. Premium water filtration.</span>
+            <a class="store-staff-login" href="/account/login?ReturnUrl=%2Fdashboard">Staff Login</a>
+        </div>
+    </footer>
+</div>
+
+@code {
+    private IReadOnlyList<ProductGroup> categories = [];
+
+    private string? CurrentGroup
+    {
+        get
+        {
+            var relative = Navigation.ToBaseRelativePath(Navigation.Uri);
+            var queryIndex = relative.IndexOf('?', StringComparison.Ordinal);
+            if (queryIndex < 0)
+            {
+                return null;
+            }
+
+            var query = relative[(queryIndex + 1)..];
+            foreach (var part in query.Split('&', StringSplitOptions.RemoveEmptyEntries))
+            {
+                var pair = part.Split('=', 2);
+                if (pair[0] == "group" && pair.Length == 2)
+                {
+                    return Uri.UnescapeDataString(pair[1]);
+                }
+            }
+
+            return null;
+        }
+    }
+
+    protected override async Task OnInitializedAsync() =>
+        categories = await CrmService.GetStorefrontCategoriesAsync();
+}

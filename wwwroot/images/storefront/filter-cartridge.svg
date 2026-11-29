@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 800" role="img" aria-label="Replacement filter cartridge set">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1b1b1b"/><stop offset="1" stop-color="#0d0d0d"/>
+    </linearGradient>
+    <linearGradient id="filter" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#ffffff"/><stop offset="0.4" stop-color="#d1d5db"/><stop offset="1" stop-color="#9ca3af"/>
+    </linearGradient>
+  </defs>
+  <rect width="800" height="800" fill="url(#bg)"/>
+  <circle cx="400" cy="360" r="270" fill="#e06d6d" opacity="0.06"/>
+  <g transform="translate(260 150)">
+    <rect x="0" y="0" width="92" height="430" rx="32" fill="url(#filter)"/>
+    <rect x="124" y="0" width="92" height="430" rx="32" fill="url(#filter)"/>
+    <rect x="248" y="0" width="92" height="430" rx="32" fill="url(#filter)"/>
+    <rect x="0" y="30" width="92" height="70" rx="14" fill="#58c882"/>
+    <rect x="124" y="30" width="92" height="70" rx="14" fill="#58c882"/>
+    <rect x="248" y="30" width="92" height="70" rx="14" fill="#58c882"/>
+    <path d="M18 130h56M142 130h56M266 130h56M18 190h56M142 190h56M266 190h56" stroke="#9ca3af" stroke-width="10" stroke-linecap="round" opacity="0.55"/>
+    <text x="170" y="492" fill="#9ca3af" font-family="Arial" font-size="26" text-anchor="middle" letter-spacing="4">3-PIECE SET</text>
+  </g>
+  <text x="400" y="700" fill="#ffffff" font-family="Arial" font-size="34" font-weight="bold" text-anchor="middle">FRESH FLOW, ALWAYS</text>
+  <text x="400" y="744" fill="#58c882" font-family="Arial" font-size="22" text-anchor="middle" letter-spacing="3">AQUAPURE FILTERS</text>
+</svg>

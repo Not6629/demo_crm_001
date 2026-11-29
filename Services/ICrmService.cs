@@ -41,6 +41,13 @@ public interface ICrmService
     Task<Product?> UpdateProductAsync(Product product, CancellationToken ct = default);
     Task<bool> DeleteProductAsync(int id, CancellationToken ct = default);
 
+    // Public storefront
+    Task<IReadOnlyList<ProductGroup>> GetStorefrontCategoriesAsync(CancellationToken ct = default);
+    Task<IReadOnlyList<Product>> GetStorefrontProductsAsync(string? groupCode = null, CancellationToken ct = default);
+    Task<Product?> GetStorefrontProductByItemCodeAsync(string itemCode, CancellationToken ct = default);
+    Task<StoreOrderResult> PlaceStorefrontOrderAsync(StoreOrderRequest request, CancellationToken ct = default);
+    Task<StoreOrderConfirmationDto?> GetStorefrontOrderAsync(string purchaseOrderNumber, CancellationToken ct = default);
+
     // Deals (purchase orders)
     Task<IReadOnlyList<Deal>> GetAllDealsAsync(CancellationToken ct = default);
     Task<string> GetNextPurchaseOrderNumberAsync(DateTime? purchaseDate = null, CancellationToken ct = default);

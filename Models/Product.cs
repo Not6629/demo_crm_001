@@ -50,5 +50,22 @@ public sealed class Product
     /// </summary>
     public Product? ReplacementProduct { get; set; }
 
+    // ---- Public storefront metadata ----
+
+    [MaxLength(2000)]
+    public string? Description { get; set; }
+
+    [MaxLength(500)]
+    public string? ImageUrl { get; set; }
+
+    /// <summary>
+    /// JSON array of additional gallery image URLs. The primary
+    /// <see cref="ImageUrl"/> is always shown first.
+    /// </summary>
+    [MaxLength(2000)]
+    public string? GalleryImagesJson { get; set; }
+
+    public bool IsStorefrontVisible { get; set; } = true;
+
     public ICollection<DealItem> DealItems { get; set; } = new List<DealItem>();
 }

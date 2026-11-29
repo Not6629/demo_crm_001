@@ -38,6 +38,40 @@ public static class DbSeeder
         ("FLT-UV900", "UV900 Whole-House Filter & Lamp Kit", "GRP-FLT", 65m, 150m, 12, null, 120)
     ];
 
+    // item code, description, primary image, two extra gallery views
+    // Gallery JSON stores only the additional views; the primary image is added first by the UI.
+    private static readonly (
+        string ItemCode,
+        string Description,
+        string ImageUrl,
+        string GalleryImagesJson)[] StorefrontMedia =
+    [
+        ("SYS-RO400",
+            "Compact four-stage reverse osmosis system for clean, great-tasting water at the kitchen sink. Includes installer-friendly fittings and a six-month cartridge life.",
+            "/images/storefront/filtration-ro.svg",
+            """["/images/storefront/filtration-lifestyle.svg","/images/storefront/filtration-detail.svg"]"""),
+        ("SYS-ALK600",
+            "Five-stage alkaline filtration with remineralisation for balanced pH and smoother taste. Designed for busy family kitchens.",
+            "/images/storefront/filtration-alkaline.svg",
+            """["/images/storefront/filtration-lifestyle.svg","/images/storefront/filtration-detail.svg"]"""),
+        ("SYS-UV900",
+            "Whole-house UV purification for high-demand homes. Protects every tap with a twelve-month lamp and filter service cycle.",
+            "/images/storefront/filtration-uv.svg",
+            """["/images/storefront/filtration-lifestyle.svg","/images/storefront/filtration-detail.svg"]"""),
+        ("FLT-RO400",
+            "Genuine RO400 replacement cartridge set. Restores flow rate and taste; replace every six months for peak performance.",
+            "/images/storefront/filter-cartridge.svg",
+            """["/images/storefront/filtration-lifestyle.svg","/images/storefront/filtration-detail.svg"]"""),
+        ("FLT-ALK600",
+            "Alkaline filter pack with remineralisation media. Keeps the ALK600 system delivering consistent pH and clean water.",
+            "/images/storefront/filter-pack.svg",
+            """["/images/storefront/filtration-lifestyle.svg","/images/storefront/filtration-detail.svg"]"""),
+        ("FLT-UV900",
+            "Annual UV lamp and filter kit for the Whole-House UV Max system. Maintain sterilisation performance with one simple service.",
+            "/images/storefront/filter-uv-kit.svg",
+            """["/images/storefront/filtration-lifestyle.svg","/images/storefront/filtration-detail.svg"]""")
+    ];
+
     // company name, contact first name, contact last name, city
     private static readonly (
         string CompanyName,
@@ -134,17 +168,22 @@ public static class DbSeeder
 
     /// <summary>
     /// Seeds the default logins and, on a new or legacy database, replaces the
-    /// placeholder catalogue with the water-filtration dataset. Restarts leave
-    /// an already-seeded database untouched.
+    /// placeholder catalogue with the water-filtration and hydration dataset.
+    /// Restarts leave an already-seeded database untouched.
     /// </summary>
+    /// <param name="adminInitialPassword">
+    /// Password for a newly created admin account. When null (for example in
+    /// Production without ADMIN_INITIAL_PASSWORD), no default admin is created.
+    /// </param>
     public static async Task SeedAsync(
         ApplicationDbContext context,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        string? adminInitialPassword = null)
     {
         ArgumentNullException.ThrowIfNull(context);
 
         // Default logins must exist even when CRM records were seeded earlier.
-        await SeedDefaultUsersAsync(context, cancellationToken);
+        // await SeedDefaultUsersAsync(context, adminInitialPassword, cancellationToken);
         await RemoveLegacyPlaceholderDataAsync(context, cancellationToken);
         await SeedCatalogAsync(context, cancellationToken);
 
@@ -215,72 +254,76 @@ public static class DbSeeder
         await SeedActivitiesAsync(context, contacts, nowUtc, cancellationToken);
     }
 
-    /// <summary>
-    /// Ensures the default admin and sample sales accounts exist in the Users table.
-    /// </summary>
-    private static async Task SeedDefaultUsersAsync(
-        ApplicationDbContext context,
-        CancellationToken cancellationToken)
-    {
-        var passwordHasher = new PasswordHasher<AppUser>();
+    // <Default Admin and User>
+    // private static async Task SeedDefaultUsersAsync(
+    //     ApplicationDbContext context,
+    //     string? adminInitialPassword,
+    //     CancellationToken cancellationToken)
+    // {
+    //     var passwordHasher = new PasswordHasher<AppUser>();
+    //     var admin = await context.Users
+    //         .FirstOrDefaultAsync(u => u.Email == "admin@crm.local", cancellationToken);
+    //     if (admin is null)
+    //     {
+    //         if (string.IsNullOrWhiteSpace(adminInitialPassword))
+    //         {
+    //             Console.Error.WriteLine(
+    //                 "ADMIN_INITIAL_PASSWORD is not set; skipping creation of admin@crm.local.");
+    //         }
+    //         else
+    //         {
+    //             admin = new AppUser
+    //             {
+    //                 FullName = "Admin User",
+    //                 Email = "admin@crm.local",
+    //                 Role = UserRole.Admin,
+    //                 JobTitle = "CRM Administrator",
+    //                 MonthlySalesQuota = 100000m,
+    //                 CreatedAtUtc = DateTime.UtcNow
+    //             };
+    //             admin.PasswordHash = passwordHasher.HashPassword(admin, adminInitialPassword);
+    //             context.Users.Add(admin);
+    //         }
+    //     }
+    //     else
+    //     {
+    //         if (admin.Role != UserRole.Admin)
+    //         {
+    //             admin.Role = UserRole.Admin;
+    //         }
 
-        var admin = await context.Users
-            .FirstOrDefaultAsync(u => u.Email == "admin@crm.local", cancellationToken);
-        if (admin is null)
-        {
-            admin = new AppUser
-            {
-                FullName = "Admin User",
-                Email = "admin@crm.local",
-                Role = UserRole.Admin,
-                JobTitle = "CRM Administrator",
-                MonthlySalesQuota = 100000m,
-                CreatedAtUtc = DateTime.UtcNow
-            };
-            admin.PasswordHash = passwordHasher.HashPassword(admin, "Admin123!");
-            context.Users.Add(admin);
-        }
-        else
-        {
-            if (admin.Role != UserRole.Admin)
-            {
-                admin.Role = UserRole.Admin;
-            }
+    //         if (admin.MonthlySalesQuota is 0m or 50000m)
+    //         {
+    //             admin.MonthlySalesQuota = 100000m;
+    //         }
+    //     }
 
-            if (admin.MonthlySalesQuota is 0m or 50000m)
-            {
-                admin.MonthlySalesQuota = 100000m;
-            }
-        }
+    //     var salesRep = await context.Users
+    //         .FirstOrDefaultAsync(u => u.Email == "sales@crm.local", cancellationToken);
+    //     if (salesRep is null)
+    //     {
+    //         salesRep = new AppUser
+    //         {
+    //             FullName = "Sam Sales",
+    //             Email = "sales@crm.local",
+    //             Role = UserRole.SalesRep,
+    //             JobTitle = "Sales Representative",
+    //             MonthlySalesQuota = 50000m,
+    //             CreatedAtUtc = DateTime.UtcNow
+    //         };
+    //         salesRep.PasswordHash = passwordHasher.HashPassword(salesRep, "Sales123!");
+    //         context.Users.Add(salesRep);
+    //     }
+    //     else if (salesRep.MonthlySalesQuota == 0m)
+    //     {
+    //         salesRep.MonthlySalesQuota = 50000m;
+    //     }
 
-        var salesRep = await context.Users
-            .FirstOrDefaultAsync(u => u.Email == "sales@crm.local", cancellationToken);
-        if (salesRep is null)
-        {
-            salesRep = new AppUser
-            {
-                FullName = "Sam Sales",
-                Email = "sales@crm.local",
-                Role = UserRole.SalesRep,
-                JobTitle = "Sales Representative",
-                MonthlySalesQuota = 50000m,
-                CreatedAtUtc = DateTime.UtcNow
-            };
-            salesRep.PasswordHash = passwordHasher.HashPassword(salesRep, "Sales123!");
-            context.Users.Add(salesRep);
-        }
-        else if (salesRep.MonthlySalesQuota == 0m)
-        {
-            salesRep.MonthlySalesQuota = 50000m;
-        }
+    //     await context.SaveChangesAsync(cancellationToken);
+    // }
 
-        await context.SaveChangesAsync(cancellationToken);
-    }
+    /// <Default Admin and User>
 
-    /// <summary>
-    /// One-time pivot: drop the old hardware/software seed records while keeping
-    /// local user accounts, then let the new water catalogue be inserted.
-    /// </summary>
     private static async Task RemoveLegacyPlaceholderDataAsync(
         ApplicationDbContext context,
         CancellationToken cancellationToken)
@@ -344,6 +387,7 @@ public static class DbSeeder
                 continue;
             }
 
+            var media = StorefrontMedia.FirstOrDefault(m => m.ItemCode == itemCode);
             context.Products.Add(new Product
             {
                 ItemCode = itemCode,
@@ -352,7 +396,11 @@ public static class DbSeeder
                 DefaultUnitCost = cost,
                 DefaultSalePrice = price,
                 StockQuantity = stock,
-                FilterLifespanMonths = lifespan
+                FilterLifespanMonths = lifespan,
+                Description = media.Description,
+                ImageUrl = media.ImageUrl,
+                GalleryImagesJson = media.GalleryImagesJson,
+                IsStorefrontVisible = true
             });
             catalogChanged = true;
         }
@@ -390,6 +438,54 @@ public static class DbSeeder
         }
 
         if (linksChanged)
+        {
+            await context.SaveChangesAsync(cancellationToken);
+        }
+
+        await ApplyStorefrontMediaAsync(context, cancellationToken);
+    }
+
+    /// <summary>
+    /// Backfills storefront media for seeded products on databases created
+    /// before the storefront fields existed. Non-empty values are left alone so
+    /// staff edits in the warehouse screen survive restarts.
+    /// </summary>
+    private static async Task ApplyStorefrontMediaAsync(
+        ApplicationDbContext context,
+        CancellationToken cancellationToken)
+    {
+        var products = await context.Products.ToListAsync(cancellationToken);
+        var changed = false;
+
+        foreach (var product in products)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var media = StorefrontMedia.FirstOrDefault(m => m.ItemCode == product.ItemCode);
+            if (media.ItemCode is null)
+            {
+                continue;
+            }
+
+            if (string.IsNullOrWhiteSpace(product.Description))
+            {
+                product.Description = media.Description;
+                changed = true;
+            }
+
+            if (string.IsNullOrWhiteSpace(product.ImageUrl))
+            {
+                product.ImageUrl = media.ImageUrl;
+                changed = true;
+            }
+
+            if (string.IsNullOrWhiteSpace(product.GalleryImagesJson))
+            {
+                product.GalleryImagesJson = media.GalleryImagesJson;
+                changed = true;
+            }
+        }
+
+        if (changed)
         {
             await context.SaveChangesAsync(cancellationToken);
         }

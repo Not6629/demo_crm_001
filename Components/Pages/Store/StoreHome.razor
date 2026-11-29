@@ -1,0 +1,125 @@
+@page "/"
+@page "/store"
+@using DemoCrm.Models
+@rendermode InteractiveServer
+@layout Layout.StoreLayout
+@attribute [AllowAnonymous]
+
+@inject ICrmService CrmService
+@inject StoreCartService Cart
+
+<PageTitle>HYDRATE+ Store</PageTitle>
+
+<section class="store-hero">
+    <div class="store-hero-copy">
+        <span class="store-eyebrow">✦ Filtration</span>
+        <h1>Upgrade your drinking water with <em>Premium Filtration.</em></h1>
+        <p>Cleaner &amp; Purer drinking water, Filtration designed to remove impurities for healthier hydration.</p>
+        <div class="store-hero-actions">
+            <a class="store-btn" href="#products">Shop the collection</a>
+        </div>
+        <div class="store-hero-stats">
+            <div><strong>6+</strong><span>Premium products</span></div>
+            <div><strong>฿55</strong><span>Starting price</span></div>
+        </div>
+    </div>
+    <div class="store-hero-art" aria-hidden="true">
+        <div class="store-hero-orbit"></div>
+        <img src="/images/storefront/filter-uv-kit.svg" draggable="false" alt="" />
+        @* <div class="store-floating-badge"><strong>4.9 / 5</strong>Customer rating</div> *@
+    </div>
+</section>
+
+<section class="store-section" id="products">
+    <div class="store-section-heading">
+        <div>
+            <h2>@SectionTitle</h2>
+            <p>@SectionDescription</p>
+        </div>
+        <span class="store-result-count">@products.Count product@(products.Count == 1 ? "" : "s")</span>
+    </div>
+
+    @if (isLoading)
+    {
+        <div class="store-empty-state">Loading the catalogue…</div>
+    }
+    else if (products.Count == 0)
+    {
+        <div class="store-empty-state">
+            <p>No products are available in this category yet.</p>
+            <a class="store-btn store-btn-outline" href="/store">View all products</a>
+        </div>
+    }
+    else
+    {
+        <div class="store-grid">
+            @foreach (var product in products)
+            {
+                <article class="product-card">
+                    <a class="product-card-media" href="/store/product/@Uri.EscapeDataString(product.ItemCode)">
+                        <img src="@StorefrontUi.PrimaryImage(product.ImageUrl)" alt="@product.Name" />
+                    </a>
+                    <div class="product-card-body">
+                        <span class="product-card-group">@product.ProductGroup?.Name</span>
+                        <h3 class="product-card-title">
+                            <a href="/store/product/@Uri.EscapeDataString(product.ItemCode)">@product.Name</a>
+                        </h3>
+                        <p class="product-card-description">@product.Description</p>
+                        <div class="store-price-row">
+                            <span class="store-price">฿@product.DefaultSalePrice.ToString("N2")</span>
+                            <span
+                            class="store-old-price">฿@StorefrontUi.ReferencePrice(product.DefaultSalePrice).ToString("N2")</span>
+                            <span class="store-discount-pill">-10%</span>
+                        </div>
+                        <span class="store-stock @(product.StockQuantity > 0 ? null : "is-empty")">
+                            @(product.StockQuantity > 0 ? $"{product.StockQuantity} in stock" : "Out of stock")
+                        </span>
+                        <button type="button" class="store-btn store-btn-block" disabled="@(product.StockQuantity <= 0)"
+                                @onclick="() => AddToCart(product)">
+                            Add to cart
+                        </button>
+                    </div>
+                </article>
+            }
+        </div>
+    }
+</section>
+
+@code {
+    [SupplyParameterFromQuery]
+    public string? Group { get; set; }
+
+    private IReadOnlyList<Product> products = [];
+    private IReadOnlyList<ProductGroup> categories = [];
+    private bool isLoading = true;
+    private string? loadedGroup;
+    private bool hasLoaded;
+
+    private string SectionTitle =>
+        categories.FirstOrDefault(group => group.GroupCode == Group)?.Name ?? "The Collection";
+
+    private string SectionDescription => Group is null
+        ? "Water filtration are essentials, in stock and ready to ship."
+        : $"Browse {SectionTitle.ToLowerInvariant()} selected for the HYDRATE+ store.";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (hasLoaded && loadedGroup == Group)
+        {
+            return;
+        }
+
+        hasLoaded = true;
+        loadedGroup = Group;
+        isLoading = true;
+        categories = await CrmService.GetStorefrontCategoriesAsync();
+        products = await CrmService.GetStorefrontProductsAsync(Group);
+        isLoading = false;
+    }
+
+    private void AddToCart(Product product)
+    {
+        Cart.Add(product);
+        Cart.Open();
+    }
+}

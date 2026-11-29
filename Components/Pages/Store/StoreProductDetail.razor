@@ -1,0 +1,178 @@
+@page "/store/product/{ItemCode}"
+@using DemoCrm.Models
+@rendermode InteractiveServer
+@layout Layout.StoreLayout
+@attribute [AllowAnonymous]
+
+@inject ICrmService CrmService
+@inject StoreCartService Cart
+
+<PageTitle>@(product?.Name ?? "Product") | HYDRATE+ Store</PageTitle>
+
+@if (isLoading)
+{
+    <div class="store-empty-state">Loading product…</div>
+}
+else if (product is null)
+{
+    <div class="store-empty-state">
+        <h1>Product not found</h1>
+        <p>This item is not available in the storefront.</p>
+        <a class="store-btn" href="/store">Back to the store</a>
+    </div>
+}
+else
+{
+    <nav class="store-breadcrumb" aria-label="Breadcrumb">
+        <a href="/store">Store</a>
+        <span>/</span>
+        <a href="/store?group=@Uri.EscapeDataString(product.ProductGroup?.GroupCode ?? string.Empty)">@product.ProductGroup?.Name</a>
+        <span>/</span>
+        <span>@product.Name</span>
+    </nav>
+
+    <section class="store-detail-layout">
+        <div class="store-gallery-card">
+            <span class="store-gallery-trust">✓ Verified quality</span>
+            <img class="store-gallery-main" src="@CurrentImage" draggable="false" alt="@product.Name" />
+            <div class="store-thumbnails" role="tablist" aria-label="Product images">
+                @for (var index = 0; index < gallery.Count; index++)
+                {
+                    var imageIndex = index;
+                    <button type="button" role="tab" aria-selected="@(imageIndex == selectedImageIndex)"
+                            class="store-thumbnail @(imageIndex == selectedImageIndex ? "is-active" : null)"
+                            @onclick="() => selectedImageIndex = imageIndex">
+                        <img src="@gallery[imageIndex]" alt="View @(imageIndex + 1) of @product.Name" />
+                    </button>
+                }
+            </div>
+        </div>
+
+        <div class="store-purchase-panel">
+            <div class="store-rating">
+                <span class="store-rating-stars" aria-hidden="true">★★★★★</span>
+                <span>4.9 · 128 verified reviews</span>
+            </div>
+            <h1>@product.Name</h1>
+            <p class="store-purchase-description">@product.Description</p>
+
+            <div class="store-detail-price">
+                <span class="store-price">฿@product.DefaultSalePrice.ToString("N2")</span>
+                <span class="store-old-price">฿@StorefrontUi.ReferencePrice(product.DefaultSalePrice).ToString("N2")</span>
+                <span class="store-discount-pill">-10%</span>
+            </div>
+            <p class="store-purchase-note">Price shown per unit, inclusive of VAT.</p>
+
+            <label class="store-field-label">Pack size</label>
+            <div class="store-variant-grid">
+                @foreach (var size in PackSizes)
+                {
+                    <button type="button" class="store-variant @(packSize == size ? "is-active" : null)"
+                            @onclick="() => packSize = size">
+                        @size unit@(size == 1 ? "" : "s") · ฿@((product.DefaultSalePrice * size).ToString("N2"))
+                    </button>
+                }
+            </div>
+
+            <label class="store-field-label" for="detail-promo">Promo code</label>
+            <div class="store-inline-form">
+                <input id="detail-promo" class="store-input" placeholder="Enter code" aria-label="Promo code"
+                       @bind="promoCode" @bind:event="oninput" />
+                <button type="button" class="store-btn store-btn-quiet" @onclick="ApplyPromo">Apply</button>
+            </div>
+            @if (promoMessage is not null)
+            {
+                <p class="store-help @(promoIsValid ? "is-success" : "is-error")">@promoMessage</p>
+            }
+            else
+            {
+                <p class="store-help">Try <strong>HYDRATE5</strong> for 5% off your order.</p>
+            }
+
+            <span class="store-stock @(product.StockQuantity > 0 ? null : "is-empty")">
+                @(product.StockQuantity > 0 ? $"In stock — {product.StockQuantity} available" : "Out of stock")
+            </span>
+
+            <button type="button" class="store-btn store-btn-block store-add-to-cart"
+                    disabled="@(product.StockQuantity <= 0)" @onclick="AddToCart">
+                Add to cart · ฿@((product.DefaultSalePrice * packSize).ToString("N2"))
+            </button>
+            @if (addMessage is not null)
+            {
+                <p class="store-help is-success">@addMessage</p>
+            }
+
+            <div class="store-trust-list">
+                <span>✓ Secure checkout</span>
+                <span>✓ Local warranty</span>
+                <span>✓ B2B quotes available</span>
+            </div>
+        </div>
+    </section>
+}
+
+@code {
+    [Parameter]
+    public string ItemCode { get; set; } = string.Empty;
+
+    private static readonly int[] PackSizes = [1, 2, 3];
+
+    private Product? product;
+    private IReadOnlyList<string> gallery = [];
+    private bool isLoading = true;
+    private string? loadedItemCode;
+    private int selectedImageIndex;
+    private int packSize = 1;
+    private string? promoCode;
+    private string? promoMessage;
+    private bool promoIsValid;
+    private string? addMessage;
+
+    private string CurrentImage => gallery.Count == 0
+        ? StorefrontUi.PrimaryImage(null)
+        : gallery[Math.Clamp(selectedImageIndex, 0, gallery.Count - 1)];
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (loadedItemCode == ItemCode)
+        {
+            return;
+        }
+
+        loadedItemCode = ItemCode;
+        isLoading = true;
+        product = await CrmService.GetStorefrontProductByItemCodeAsync(ItemCode);
+        gallery = product is null
+            ? []
+            : StorefrontUi.BuildGallery(product.ImageUrl, product.GalleryImagesJson);
+        if (gallery.Count == 0)
+        {
+            gallery = [StorefrontUi.PrimaryImage(product?.ImageUrl)];
+        }
+
+        selectedImageIndex = 0;
+        packSize = 1;
+        addMessage = null;
+        isLoading = false;
+    }
+
+    private void ApplyPromo()
+    {
+        promoIsValid = Cart.ApplyPromo(promoCode);
+        promoMessage = promoIsValid
+            ? "HYDRATE5 applied — 5% off your order."
+            : "That code is not valid. Try HYDRATE5.";
+    }
+
+    private void AddToCart()
+    {
+        if (product is null)
+        {
+            return;
+        }
+
+        Cart.Add(product, packSize);
+        addMessage = $"Added {packSize} × {product.Name} to your cart.";
+        Cart.Open();
+    }
+}

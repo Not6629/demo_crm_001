@@ -18,11 +18,11 @@
                 <form method="post" action="/account/login">
                     <div class="mb-3">
                         <label class="form-label" for="login-email">Email</label>
-                        <input id="login-email" name="Email" type="email" class="form-control" required />
+                        <input id="login-email" name="Email" type="email" autocomplete="email" class="form-control" required />
                     </div>
                     <div class="mb-3">
                         <label class="form-label" for="login-password">Password</label>
-                        <input id="login-password" name="Password" type="password" class="form-control" required />
+                        <input id="login-password" name="Password" type="password" autocomplete="current-password" class="form-control" required />
                     </div>
                     <button class="btn btn-primary w-100" type="submit">Sign in</button>
                 </form>

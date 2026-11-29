@@ -1,5 +1,6 @@
 #nullable enable
 
+using System.ComponentModel.DataAnnotations;
 using System.Text;
 using DemoCrm.Data;
 using DemoCrm.Models;
@@ -787,9 +788,20 @@ public sealed class CrmService : ICrmService
         deal.IsStockDeducted = true;
     }
 
-    private async Task<string> GeneratePurchaseOrderNumberAsync(int year, CancellationToken ct)
+    private Task<string> GeneratePurchaseOrderNumberAsync(int year, CancellationToken ct) =>
+        GenerateNumberWithPrefixAsync($"PO-{year}-", ct);
+
+    private Task<string> GenerateStorefrontOrderNumberAsync(
+        OrderMode mode,
+        DateTime purchaseDate,
+        CancellationToken ct)
     {
-        var prefix = $"PO-{year}-";
+        var source = mode == OrderMode.B2B ? "B2B" : "WEB";
+        return GenerateNumberWithPrefixAsync($"{source}-{purchaseDate.Year}-", ct);
+    }
+
+    private async Task<string> GenerateNumberWithPrefixAsync(string prefix, CancellationToken ct)
+    {
         var numbers = await _context.Deals
             .AsNoTracking()
             .Where(d => d.PurchaseOrderNumber.StartsWith(prefix))
@@ -804,6 +816,341 @@ public sealed class CrmService : ICrmService
             .Max();
 
         return $"{prefix}{lastSequence + 1:D4}";
+    }
+
+    // ---------------- Public storefront ----------------
+
+    private const string RetailCompanyName = "Storefront Retail Customers";
+
+    public async Task<IReadOnlyList<ProductGroup>> GetStorefrontCategoriesAsync(CancellationToken ct = default)
+    {
+        var visibleGroupIds = await _context.Products
+            .AsNoTracking()
+            .Where(p => p.IsStorefrontVisible)
+            .Select(p => p.ProductGroupId)
+            .Distinct()
+            .ToListAsync(ct);
+
+        return await _context.ProductGroups
+            .AsNoTracking()
+            .Where(g => visibleGroupIds.Contains(g.Id))
+            .OrderBy(g => g.Name)
+            .ToListAsync(ct);
+    }
+
+    public async Task<IReadOnlyList<Product>> GetStorefrontProductsAsync(
+        string? groupCode = null,
+        CancellationToken ct = default)
+    {
+        var query = _context.Products
+            .AsNoTracking()
+            .AsSplitQuery()
+            .Include(p => p.ProductGroup)
+            .Where(p => p.IsStorefrontVisible);
+
+        if (!string.IsNullOrWhiteSpace(groupCode))
+        {
+            query = query.Where(p => p.ProductGroup.GroupCode == groupCode.Trim());
+        }
+
+        return await query
+            .OrderBy(p => p.ProductGroup!.Name)
+            .ThenBy(p => p.Name)
+            .ToListAsync(ct);
+    }
+
+    public async Task<Product?> GetStorefrontProductByItemCodeAsync(
+        string itemCode,
+        CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(itemCode))
+        {
+            return null;
+        }
+
+        var code = itemCode.Trim();
+        return await _context.Products
+            .AsNoTracking()
+            .AsSplitQuery()
+            .Include(p => p.ProductGroup)
+            .Include(p => p.ReplacementProduct)
+            .FirstOrDefaultAsync(p => p.IsStorefrontVisible && p.ItemCode == code, ct);
+    }
+
+    public async Task<StoreOrderResult> PlaceStorefrontOrderAsync(
+        StoreOrderRequest request,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        var mode = request.Mode;
+        var email = request.Email?.Trim().ToLowerInvariant();
+        if (string.IsNullOrWhiteSpace(email) || !new EmailAddressAttribute().IsValid(email))
+        {
+            throw new ArgumentException("A valid email address is required.", nameof(request));
+        }
+
+        if (string.IsNullOrWhiteSpace(request.Phone))
+        {
+            throw new ArgumentException("A phone number is required.", nameof(request));
+        }
+
+        var lines = (request.Items ?? [])
+            .Where(line => line is not null && line.ProductId > 0 && line.Quantity > 0)
+            .GroupBy(line => line.ProductId)
+            .Select(group => new StoreOrderLineRequest
+            {
+                ProductId = group.Key,
+                Quantity = group.Sum(line => line.Quantity)
+            })
+            .ToList();
+        if (lines.Count == 0)
+        {
+            throw new ArgumentException("Your cart is empty.", nameof(request));
+        }
+
+        var productIds = lines.Select(line => line.ProductId).ToList();
+        var visibleProducts = await _context.Products
+            .AsNoTracking()
+            .Include(p => p.ProductGroup)
+            .Where(p => p.IsStorefrontVisible && productIds.Contains(p.Id))
+            .ToDictionaryAsync(p => p.Id, ct);
+
+        foreach (var line in lines)
+        {
+            if (!visibleProducts.TryGetValue(line.ProductId, out var product))
+            {
+                throw new InvalidOperationException("One of the products in your cart is no longer available.");
+            }
+
+            if (product.StockQuantity <= 0 || line.Quantity > product.StockQuantity)
+            {
+                throw new InvalidOperationException(
+                    $"Only {Math.Max(0, product.StockQuantity)} unit(s) of {product.Name} are available.");
+            }
+        }
+
+        var hasPromo = string.Equals(
+            request.PromoCode?.Trim(),
+            StoreCartService.HydratePromoCode,
+            StringComparison.OrdinalIgnoreCase);
+        var promoNote = hasPromo ? $" Promo {StoreCartService.HydratePromoCode} applied (5% off)." : string.Empty;
+
+        var nowUtc = DateTime.UtcNow;
+        Company company;
+        Contact contact;
+        string customerName;
+        string title;
+        string? notes;
+
+        if (mode == OrderMode.B2C)
+        {
+            var fullName = request.FullName?.Trim();
+            var shippingAddress = request.ShippingAddress?.Trim();
+            if (string.IsNullOrWhiteSpace(fullName) || string.IsNullOrWhiteSpace(shippingAddress))
+            {
+                throw new ArgumentException("Full name and shipping address are required for an instant purchase.", nameof(request));
+            }
+
+            // Retail shoppers stay company-free; the shared placeholder company
+            // only satisfies the purchase order's required company foreign key.
+            company = await GetOrCreateRetailCompanyAsync(ct);
+            contact = await _context.Contacts
+                .FirstOrDefaultAsync(c => c.CompanyId == null && c.Email == email, ct)
+                ?? new Contact { Email = email, CreatedAtUtc = nowUtc };
+            if (contact.Id == 0)
+            {
+                var (firstName, lastName) = SplitName(fullName);
+                contact.FirstName = firstName;
+                contact.LastName = lastName;
+                contact.Phone = request.Phone?.Trim();
+                _context.Contacts.Add(contact);
+                await _context.SaveChangesAsync(ct);
+            }
+
+            customerName = fullName;
+            title = $"Web order - {fullName}";
+            notes = Truncate(
+                $"Storefront instant purchase. Ship to: {shippingAddress}.{promoNote}",
+                1000);
+        }
+        else
+        {
+            var companyName = request.CompanyName?.Trim();
+            var contactName = request.ContactName?.Trim();
+            if (string.IsNullOrWhiteSpace(companyName) || string.IsNullOrWhiteSpace(contactName))
+            {
+                throw new ArgumentException("Company name and contact name are required for a bulk quote.", nameof(request));
+            }
+
+            var normalizedCompanyName = companyName.ToLowerInvariant();
+            company = await _context.Companies
+                .FirstOrDefaultAsync(c => c.Name.ToLower() == normalizedCompanyName, ct)
+                ?? new Company
+                {
+                    Name = companyName,
+                    Industry = "B2B Storefront",
+                    CreatedAtUtc = nowUtc
+                };
+            if (company.Id == 0)
+            {
+                _context.Companies.Add(company);
+                await _context.SaveChangesAsync(ct);
+            }
+
+            if (!string.IsNullOrWhiteSpace(request.TaxId) && string.IsNullOrWhiteSpace(company.TaxId))
+            {
+                company.TaxId = request.TaxId.Trim();
+            }
+
+            contact = await _context.Contacts
+                .FirstOrDefaultAsync(c => c.CompanyId == company.Id && c.Email == email, ct)
+                ?? new Contact
+                {
+                    CompanyId = company.Id,
+                    Email = email,
+                    CreatedAtUtc = nowUtc
+                };
+            if (contact.Id == 0)
+            {
+                var (firstName, lastName) = SplitName(contactName);
+                contact.FirstName = firstName;
+                contact.LastName = lastName;
+                contact.Phone = request.Phone?.Trim();
+                contact.JobTitle = "Storefront contact";
+                _context.Contacts.Add(contact);
+                await _context.SaveChangesAsync(ct);
+            }
+
+            customerName = companyName;
+            title = $"B2B quote - {companyName}";
+            var customerNotes = string.IsNullOrWhiteSpace(request.Notes)
+                ? string.Empty
+                : $" Customer notes: {request.Notes.Trim()}";
+            notes = Truncate($"B2B storefront quote.{customerNotes}{promoNote}", 1000);
+        }
+
+        var items = lines.Select(line =>
+        {
+            var product = visibleProducts[line.ProductId];
+            return new DealItem
+            {
+                ProductId = line.ProductId,
+                Quantity = line.Quantity,
+                UnitCost = product.DefaultUnitCost,
+                // Per-line rounding matches the cart drawer's HYDRATE5 calculation.
+                UnitSalePrice = hasPromo
+                    ? Math.Round(product.DefaultSalePrice * 0.95m, 2)
+                    : product.DefaultSalePrice
+            };
+        }).ToList();
+
+        var deal = new Deal
+        {
+            PurchaseOrderNumber = await GenerateStorefrontOrderNumberAsync(mode, nowUtc, ct),
+            Title = Truncate(title, 200) ?? title,
+            PurchaseDate = nowUtc,
+            Stage = mode == OrderMode.B2C ? DealStage.ClosedWon : DealStage.Proposal,
+            CompanyId = company.Id,
+            ContactId = contact.Id,
+            Notes = notes,
+            Items = items
+        };
+
+        var saved = await CreateDealAsync(deal, ct);
+        return new StoreOrderResult
+        {
+            PurchaseOrderNumber = saved.PurchaseOrderNumber,
+            Mode = mode,
+            Stage = saved.Stage,
+            Total = saved.Amount,
+            ItemCount = saved.Items.Sum(item => item.Quantity),
+            CustomerName = customerName,
+            Email = email
+        };
+    }
+
+    public async Task<StoreOrderConfirmationDto?> GetStorefrontOrderAsync(
+        string purchaseOrderNumber,
+        CancellationToken ct = default)
+    {
+        var orderNumber = purchaseOrderNumber?.Trim();
+        if (string.IsNullOrWhiteSpace(orderNumber) ||
+            !(orderNumber.StartsWith("WEB-", StringComparison.OrdinalIgnoreCase) ||
+              orderNumber.StartsWith("B2B-", StringComparison.OrdinalIgnoreCase)))
+        {
+            return null;
+        }
+
+        var deal = await _context.Deals
+            .AsNoTracking()
+            .AsSplitQuery()
+            .Include(d => d.Company)
+            .Include(d => d.Contact)
+            .Include(d => d.Items)
+                .ThenInclude(i => i.Product)
+            .FirstOrDefaultAsync(d => d.PurchaseOrderNumber == orderNumber, ct);
+        if (deal is null)
+        {
+            return null;
+        }
+
+        return new StoreOrderConfirmationDto
+        {
+            PurchaseOrderNumber = deal.PurchaseOrderNumber,
+            Mode = deal.PurchaseOrderNumber.StartsWith("WEB-", StringComparison.OrdinalIgnoreCase)
+                ? OrderMode.B2C
+                : OrderMode.B2B,
+            Stage = deal.Stage,
+            PurchaseDate = deal.PurchaseDate,
+            CustomerName = deal.Contact is null
+                ? deal.Company?.Name ?? "Storefront customer"
+                : $"{deal.Contact.FirstName} {deal.Contact.LastName}".Trim(),
+            CompanyName = deal.Company?.Name == RetailCompanyName ? null : deal.Company?.Name,
+            Email = deal.Contact?.Email,
+            Total = deal.Amount,
+            IsStockDeducted = deal.IsStockDeducted,
+            Notes = deal.Notes,
+            Items = deal.Items.Select(item => new StoreOrderConfirmationLine
+            {
+                ItemCode = item.Product?.ItemCode ?? string.Empty,
+                ProductName = item.Product?.Name ?? "Catalogue item",
+                Quantity = item.Quantity,
+                UnitPrice = item.UnitSalePrice
+            }).ToList()
+        };
+    }
+
+    private async Task<Company> GetOrCreateRetailCompanyAsync(CancellationToken ct)
+    {
+        var company = await _context.Companies
+            .FirstOrDefaultAsync(c => c.Name == RetailCompanyName, ct);
+        if (company is not null)
+        {
+            return company;
+        }
+
+        company = new Company
+        {
+            Name = RetailCompanyName,
+            Industry = "Retail",
+            Address = "Public storefront orders",
+            CreatedAtUtc = DateTime.UtcNow
+        };
+        _context.Companies.Add(company);
+        await _context.SaveChangesAsync(ct);
+        return company;
+    }
+
+    private static (string FirstName, string LastName) SplitName(string fullName)
+    {
+        var parts = fullName.Trim().Split(' ', 2, StringSplitOptions.RemoveEmptyEntries);
+        return parts.Length switch
+        {
+            0 => ("Storefront", "Customer"),
+            1 => (parts[0], "Customer"),
+            _ => (parts[0], parts[1])
+        };
     }
 
     // ---------------- Warehouse catalogue ----------------
@@ -1066,6 +1413,12 @@ public sealed class CrmService : ICrmService
                 (!endDate.HasValue || d.CreatedAtUtc <= endDate.Value))
             .ToList();
 
+        var dealsByStage = Enum.GetValues<DealStage>().ToDictionary(stage => stage, _ => 0);
+        foreach (var deal in filtered)
+        {
+            dealsByStage[deal.Stage]++;
+        }
+
         var closedDeals = filtered
             .Where(d => d.Stage is DealStage.ClosedWon or DealStage.ClosedLost)
             .ToList();
@@ -1131,6 +1484,7 @@ public sealed class CrmService : ICrmService
             AverageDealSize = averageDealSize,
             TotalPipelineValue = totalPipelineValue,
             TotalWonRevenue = totalWonRevenue,
+            DealsByStage = dealsByStage,
             ClosedWonCount = wonDeals.Count,
             ClosedLostCount = closedDeals.Count - wonDeals.Count,
             MonthlyRevenue = monthlyRevenue,

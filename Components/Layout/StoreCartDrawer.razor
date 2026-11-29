@@ -1,0 +1,126 @@
+@rendermode InteractiveServer
+@implements IDisposable
+
+@inject StoreCartService Cart
+@inject NavigationManager Navigation
+
+<span class="storefront-currency" title="Prices in Thai Baht">THB ฿</span>
+<button type="button" class="storefront-cart-button" aria-label="Open shopping cart" @onclick="Cart.Toggle">
+    <span aria-hidden="true">🛍</span>
+    @if (Cart.ItemCount > 0)
+    {
+        <span class="storefront-cart-badge">@Cart.ItemCount</span>
+    }
+</button>
+
+@if (Cart.IsOpen)
+{
+    <div class="store-cart-overlay" @onclick="Cart.Close" aria-hidden="true"></div>
+    <aside class="store-cart-drawer" role="dialog" aria-modal="true" aria-label="Shopping cart">
+        <div class="store-cart-header">
+            <h2>Your cart <span class="store-badge-pill">@Cart.ItemCount</span></h2>
+            <button type="button" class="store-cart-close" aria-label="Close cart" @onclick="Cart.Close">×</button>
+        </div>
+
+        <div class="store-cart-body">
+            @if (Cart.Items.Count == 0)
+            {
+                <div class="store-empty-state">
+                    <p>Your cart is empty.</p>
+                    <button type="button" class="store-btn store-btn-outline" @onclick="Cart.Close">Browse products</button>
+                </div>
+            }
+            else
+            {
+                foreach (var item in Cart.Items)
+                {
+                    <div class="store-cart-line">
+                        <img src="@StorefrontUi.PrimaryImage(item.ImageUrl)" alt="" />
+                        <div>
+                            <p>@item.Name</p>
+                            <small>@item.ItemCode · ฿@item.UnitPrice.ToString("N2")</small>
+                            <div class="store-qty-control">
+                                <button type="button" class="store-qty-button" aria-label="Decrease quantity"
+                                        @onclick="() => Cart.SetQuantity(item.ProductId, item.Quantity - 1)">−</button>
+                                <strong>@item.Quantity</strong>
+                                <button type="button" class="store-qty-button" aria-label="Increase quantity"
+                                        disabled="@(item.Quantity >= item.StockQuantity)"
+                                        @onclick="() => Cart.SetQuantity(item.ProductId, item.Quantity + 1)">+</button>
+                            </div>
+                        </div>
+                        <div>
+                            <strong>฿@item.LineTotal.ToString("N2")</strong>
+                            <br />
+                            <button type="button" class="store-cart-remove"
+                                    @onclick="() => Cart.Remove(item.ProductId)">Remove</button>
+                        </div>
+                    </div>
+                }
+            }
+        </div>
+
+        <div class="store-cart-footer">
+            <div class="store-inline-form">
+                <input class="store-input" placeholder="Promo code (try HYDRATE5)" aria-label="Promo code"
+                       @bind="promoCode" @bind:event="oninput" />
+                <button type="button" class="store-btn store-btn-quiet" @onclick="ApplyPromo">Apply</button>
+            </div>
+            @if (promoMessage is not null)
+            {
+                <p class="store-help @(promoIsValid ? "is-success" : "is-error")">@promoMessage</p>
+            }
+            <div class="store-summary-line">
+                <span>Subtotal</span><span>฿@Cart.Subtotal.ToString("N2")</span>
+            </div>
+            @if (Cart.IsHydratePromoApplied)
+            {
+                <div class="store-summary-line">
+                    <span class="store-discount">HYDRATE5 discount</span>
+                    <span class="store-discount">−฿@Cart.Discount.ToString("N2")</span>
+                </div>
+            }
+            <div class="store-cart-total">
+                <span>Total</span><span>฿@Cart.Total.ToString("N2")</span>
+            </div>
+            <button type="button" class="store-btn store-btn-block store-add-to-cart"
+                    disabled="@(Cart.Items.Count == 0)" @onclick="GoToCheckout">
+                Continue to checkout
+            </button>
+        </div>
+    </aside>
+}
+
+@code {
+    private string? promoCode;
+    private string? promoMessage;
+    private bool promoIsValid;
+
+    protected override void OnInitialized()
+    {
+        Cart.Changed += OnCartChanged;
+        promoCode = Cart.PromoCode;
+        promoIsValid = Cart.IsHydratePromoApplied;
+        if (promoIsValid)
+        {
+            promoMessage = "HYDRATE5 applied — 5% off your order.";
+        }
+    }
+
+    private void OnCartChanged() => InvokeAsync(StateHasChanged);
+
+    private void ApplyPromo()
+    {
+        promoIsValid = Cart.ApplyPromo(promoCode);
+        promoMessage = promoIsValid
+            ? "HYDRATE5 applied — 5% off your order."
+            : "That code is not valid. Try HYDRATE5.";
+    }
+
+    private void GoToCheckout()
+    {
+        Cart.Close();
+        Navigation.NavigateTo("/store/checkout");
+    }
+
+    public void Dispose() => Cart.Changed -= OnCartChanged;
+}

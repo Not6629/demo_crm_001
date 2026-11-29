@@ -124,6 +124,10 @@ namespace DemoCrm.Migrations
                         .HasMaxLength(50)
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("TaxId")
+                        .HasMaxLength(50)
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("Website")
                         .HasMaxLength(200)
                         .HasColumnType("TEXT");
@@ -250,6 +254,10 @@ namespace DemoCrm.Migrations
                     b.Property<bool>("IsStockDeducted")
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("Notes")
+                        .HasMaxLength(1000)
+                        .HasColumnType("TEXT");
+
                     b.Property<DateTime>("PurchaseDate")
                         .HasColumnType("TEXT");
 
@@ -324,8 +332,25 @@ namespace DemoCrm.Migrations
                     b.Property<decimal>("DefaultUnitCost")
                         .HasColumnType("decimal(18,2)");
 
+                    b.Property<string>("Description")
+                        .HasMaxLength(2000)
+                        .HasColumnType("TEXT");
+
                     b.Property<int?>("FilterLifespanMonths")
                         .HasColumnType("INTEGER");
+
+                    b.Property<string>("GalleryImagesJson")
+                        .HasMaxLength(2000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ImageUrl")
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("IsStorefrontVisible")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(true);
 
                     b.Property<string>("ItemCode")
                         .IsRequired()
@@ -347,6 +372,8 @@ namespace DemoCrm.Migrations
                         .HasColumnType("INTEGER");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("IsStorefrontVisible");
 
                     b.HasIndex("ItemCode")
                         .IsUnique();

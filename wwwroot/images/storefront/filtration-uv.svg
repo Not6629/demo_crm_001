@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 800" role="img" aria-label="Whole house ultraviolet purification system">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#191919"/><stop offset="1" stop-color="#0d0d0d"/>
+    </linearGradient>
+    <linearGradient id="steel" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#d1d5db"/><stop offset="0.5" stop-color="#6b7280"/><stop offset="1" stop-color="#e5e7eb"/>
+    </linearGradient>
+  </defs>
+  <rect width="800" height="800" fill="url(#bg)"/>
+  <circle cx="400" cy="350" r="280" fill="#58c882" opacity="0.05"/>
+  <g transform="translate(180 250)">
+    <rect x="0" y="70" width="440" height="110" rx="55" fill="url(#steel)"/>
+    <rect x="70" y="52" width="110" height="146" rx="22" fill="#1f2937"/>
+    <rect x="260" y="52" width="110" height="146" rx="22" fill="#1f2937"/>
+    <circle cx="125" cy="125" r="34" fill="#58c882" opacity="0.85"/>
+    <circle cx="315" cy="125" r="34" fill="#e06d6d" opacity="0.8"/>
+    <path d="M0 125h-60M440 125h60" stroke="#9ca3af" stroke-width="26" stroke-linecap="round"/>
+    <text x="220" y="240" fill="#9ca3af" font-family="Arial" font-size="24" text-anchor="middle" letter-spacing="5">UV MAX 900</text>
+  </g>
+  <text x="400" y="700" fill="#ffffff" font-family="Arial" font-size="34" font-weight="bold" text-anchor="middle">WHOLE-HOUSE PURITY</text>
+  <text x="400" y="744" fill="#58c882" font-family="Arial" font-size="22" text-anchor="middle" letter-spacing="3">AQUAPURE SYSTEMS</text>
+</svg>

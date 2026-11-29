@@ -60,6 +60,13 @@ public sealed class Deal
 
     public DateTime? ExpectedCloseDate { get; set; }
 
+    /// <summary>
+    /// Customer notes, shipping details and promotions captured by the public
+    /// storefront. Kept on the purchase order so staff can review them.
+    /// </summary>
+    [MaxLength(1000)]
+    public string? Notes { get; set; }
+
     public int CompanyId { get; set; }
 
     public Company Company { get; set; } = null!;

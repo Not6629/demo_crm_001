@@ -48,6 +48,7 @@ appsettings.Development.json
 *.db
 *.db-shm
 *.db-wal
+*.sqbpro
 
 # Publish output
 publish/

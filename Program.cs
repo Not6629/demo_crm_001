@@ -2,6 +2,7 @@ using System.ComponentModel.DataAnnotations;
 using System.Globalization;
 using System.Security.Claims;
 using System.Text;
+using System.Threading.RateLimiting;
 using DemoCrm.Components;
 using DemoCrm.Data;
 using DemoCrm.Models;
@@ -10,7 +11,10 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Localization;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 
@@ -33,24 +37,58 @@ if (!string.IsNullOrEmpty(databaseDirectory))
 builder.Services.AddDbContext<ApplicationDbContext>(options =>
     options.UseSqlite(connectionString));
 
+// Accept X-Forwarded-* headers from the local reverse proxy so HTTPS cookie
+// policies and redirects behave correctly behind Caddy/Cloudflare.
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    options.KnownNetworks.Clear();
+    options.KnownProxies.Clear();
+});
+
 // Cookie authentication backed by the local AppUser table.
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
     .AddCookie(options =>
     {
-        options.LoginPath = "/login";
-        options.LogoutPath = "/login";
-        options.AccessDeniedPath = "/login";
+        options.LoginPath = "/account/login";
+        options.LogoutPath = "/account/login";
+        options.AccessDeniedPath = "/account/login";
         options.ExpireTimeSpan = TimeSpan.FromDays(14);
         options.SlidingExpiration = true;
+        options.Cookie.HttpOnly = true;
+        options.Cookie.SameSite = SameSiteMode.Lax;
+        options.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
     });
 builder.Services.AddAuthorization(options =>
 {
     options.AddPolicy("AdminOnly", policy => policy.RequireRole("Admin"));
 });
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddFixedWindowLimiter("login", limiter =>
+    {
+        limiter.PermitLimit = 5;
+        limiter.Window = TimeSpan.FromMinutes(1);
+        limiter.QueueLimit = 0;
+    });
+});
 builder.Services.AddCascadingAuthenticationState();
+
+// A concrete culture is required so currency formatting (e.g. "C2") emits a
+// real symbol instead of the invariant-culture placeholder "¤" in Docker.
+builder.Services.Configure<RequestLocalizationOptions>(options =>
+{
+    var supportedCultures = new[] { new CultureInfo("en-US") };
+    options.DefaultRequestCulture = new RequestCulture("en-US");
+    options.SupportedCultures = supportedCultures;
+    options.SupportedUICultures = supportedCultures;
+});
+
 builder.Services.AddScoped<PasswordHasher<AppUser>>();
 
 builder.Services.AddScoped<ICrmService, CrmService>();
+builder.Services.AddScoped<StoreCartService>();
 
 if (builder.Environment.IsProduction())
 {
@@ -72,6 +110,14 @@ builder.Services.AddRazorComponents()
 
 var app = builder.Build();
 
+// The production admin password must be supplied explicitly; the well-known
+// development fallback is never used once deployed.
+var adminInitialPassword = builder.Configuration["ADMIN_INITIAL_PASSWORD"];
+if (string.IsNullOrWhiteSpace(adminInitialPassword) && builder.Environment.IsDevelopment())
+{
+    adminInitialPassword = "Admin123!";
+}
+
 // Apply pending migrations before seeding, so a new volume is ready to serve.
 using (var scope = app.Services.CreateScope())
 {
@@ -79,7 +125,7 @@ using (var scope = app.Services.CreateScope())
     var cancellationToken = app.Lifetime.ApplicationStopping;
 
     await dbContext.Database.MigrateAsync(cancellationToken);
-    await DbSeeder.SeedAsync(dbContext, cancellationToken);
+    await DbSeeder.SeedAsync(dbContext, cancellationToken, adminInitialPassword);
 }
 
 // Configure the HTTP request pipeline.
@@ -90,15 +136,26 @@ if (!app.Environment.IsDevelopment())
     app.UseHsts();
 }
 
+app.UseForwardedHeaders();
 app.UseHttpsRedirection();
 
 app.UseStaticFiles();
+app.UseRequestLocalization();
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseRateLimiter();
 app.UseAntiforgery();
 
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();
+
+// The /account/* paths belong to the POST handlers below. Blazor page routes
+// accept every HTTP method, so serving the forms at those same URLs would make
+// POSTs ambiguous (HTTP 500). Redirect GETs to the actual page routes instead.
+app.MapGet("/account/login", (HttpContext context) =>
+    Results.Redirect("/login" + context.Request.QueryString));
+app.MapGet("/account/register", (HttpContext context) =>
+    Results.Redirect("/register" + context.Request.QueryString));
 
 // Auth cookies must be written from normal HTTP requests: a Blazor circuit
 // starts after the response headers have already been sent.
@@ -122,7 +179,7 @@ app.MapPost("/account/login", async (
 
     await SignInAsync(context, user);
     return Results.Redirect("/dashboard");
-}).AllowAnonymous();
+}).AllowAnonymous().RequireRateLimiting("login");
 
 app.MapPost("/account/register", async (
     HttpContext context,

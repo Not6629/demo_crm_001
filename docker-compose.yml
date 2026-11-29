@@ -7,8 +7,8 @@ services:
       ASPNETCORE_ENVIRONMENT: Production
       ASPNETCORE_HTTP_PORTS: "8080"
     volumes:
-      - crm_data:/app/data
+      - crm:/app/data
     restart: unless-stopped
 
 volumes:
-  crm_data:
+  crm:

@@ -23,6 +23,8 @@ public sealed class SalesReportDto
 
     public decimal TotalWonRevenue { get; set; }
 
+    public Dictionary<DealStage, int> DealsByStage { get; set; } = new();
+    
     public int ClosedWonCount { get; set; }
 
     public int ClosedLostCount { get; set; }

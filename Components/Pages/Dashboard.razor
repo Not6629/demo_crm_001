@@ -18,7 +18,7 @@
         <h1 class="h3 mb-1">CRM Dashboard</h1>
         <p class="text-muted mb-0">Pipeline, revenue and follow-ups at a glance.</p>
     </div>
-    <a class="btn btn-outline-secondary btn-sm" href="/">Back to home</a>
+    <a class="btn btn-outline-secondary btn-sm" href="/store">Back to store</a>
 </div>
 
 @if (summary is null)
@@ -162,12 +162,13 @@ else
         <div class="card-body">
             @{
                 var maxCount = summary.DealsByStage.Values.DefaultIfEmpty(1).Max();
+                var totalCount = summary.DealsByStage.Values.Sum();
             }
             <div class="row g-3">
                 @foreach (var stage in Enum.GetValues<DealStage>())
                 {
                     var count = summary.DealsByStage.GetValueOrDefault(stage);
-                    var percent = maxCount == 0 ? 0 : (int)Math.Round(count * 100.0 / maxCount);
+                    var percent = maxCount == 0 ? 0 : (int)Math.Round(count * 100.0 / totalCount);
                     <div class="col-6 col-md-4 col-xl-2">
                         <div class="border rounded p-3 h-100">
                             <div class="d-flex justify-content-between align-items-center gap-2">

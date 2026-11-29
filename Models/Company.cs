@@ -27,6 +27,12 @@ public sealed class Company
     [MaxLength(500)]
     public string? Address { get; set; }
 
+    /// <summary>
+    /// Optional tax identifier collected on B2B storefront quotes.
+    /// </summary>
+    [MaxLength(50)]
+    public string? TaxId { get; set; }
+
     public DateTime CreatedAtUtc { get; set; }
 
     public ICollection<Contact> Contacts { get; set; } = new List<Contact>();

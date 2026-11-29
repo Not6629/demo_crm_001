@@ -61,6 +61,7 @@ public sealed class ApplicationDbContext : DbContext
             entity.Property(e => e.Website).HasMaxLength(200);
             entity.Property(e => e.Phone).HasMaxLength(50);
             entity.Property(e => e.Address).HasMaxLength(500);
+            entity.Property(e => e.TaxId).HasMaxLength(50);
 
             // Contacts may exist without a company; keep them when the company is deleted.
             entity.HasMany(e => e.Contacts)
@@ -97,6 +98,7 @@ public sealed class ApplicationDbContext : DbContext
             entity.HasKey(e => e.Id);
             entity.Property(e => e.PurchaseOrderNumber).IsRequired().HasMaxLength(50);
             entity.Property(e => e.Title).IsRequired().HasMaxLength(200);
+            entity.Property(e => e.Notes).HasMaxLength(1000);
             entity.Property(e => e.Amount).HasColumnType("decimal(18,2)");
             entity.Property(e => e.EstimatedCost)
                 .HasColumnType("decimal(18,2)")
@@ -142,7 +144,12 @@ public sealed class ApplicationDbContext : DbContext
             entity.Property(e => e.Name).IsRequired().HasMaxLength(200);
             entity.Property(e => e.DefaultUnitCost).HasColumnType("decimal(18,2)");
             entity.Property(e => e.DefaultSalePrice).HasColumnType("decimal(18,2)");
+            entity.Property(e => e.Description).HasMaxLength(2000);
+            entity.Property(e => e.ImageUrl).HasMaxLength(500);
+            entity.Property(e => e.GalleryImagesJson).HasMaxLength(2000);
+            entity.Property(e => e.IsStorefrontVisible).HasDefaultValue(true);
             entity.HasIndex(e => e.ItemCode).IsUnique();
+            entity.HasIndex(e => e.IsStorefrontVisible);
             entity.HasIndex(e => e.ProductGroupId);
             entity.HasIndex(e => e.ReplacementProductId);
 
