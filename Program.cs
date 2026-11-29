@@ -89,6 +89,8 @@ builder.Services.AddScoped<PasswordHasher<AppUser>>();
 
 builder.Services.AddScoped<ICrmService, CrmService>();
 builder.Services.AddScoped<StoreCartService>();
+builder.Services.AddMemoryCache();
+builder.Services.AddScoped<IOtpService, OtpService>();
 
 if (builder.Environment.IsProduction())
 {
@@ -184,11 +186,13 @@ app.MapPost("/account/login", async (
 app.MapPost("/account/register", async (
     HttpContext context,
     ApplicationDbContext db,
-    PasswordHasher<AppUser> passwordHasher) =>
+    PasswordHasher<AppUser> passwordHasher,
+    IOtpService otpService) =>
 {
     var fullName = context.Request.Form["FullName"].ToString().Trim();
     var email = context.Request.Form["Email"].ToString().Trim().ToLowerInvariant();
     var password = context.Request.Form["Password"].ToString();
+    var otp = context.Request.Form["Otp"].ToString().Trim();
 
     if (string.IsNullOrWhiteSpace(fullName) || fullName.Length > 100 ||
         !new EmailAddressAttribute().IsValid(email) ||
@@ -200,6 +204,14 @@ app.MapPost("/account/register", async (
     if (await db.Users.AnyAsync(u => u.Email == email, context.RequestAborted))
     {
         return Results.Redirect("/register?error=duplicate");
+    }
+
+    if (string.IsNullOrWhiteSpace(otp) || !otpService.VerifyAndConsumeOtp(email, otp))
+    {
+        var redirect = "/register?error=otp"
+            + $"&email={Uri.EscapeDataString(email)}"
+            + $"&fullName={Uri.EscapeDataString(fullName)}";
+        return Results.Redirect(redirect);
     }
 
     var user = new AppUser

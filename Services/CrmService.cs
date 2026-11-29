@@ -62,7 +62,8 @@ public sealed class CrmService : ICrmService
                 CompanyName = d.Company?.Name ?? "—",
                 Amount = d.Amount,
                 Stage = d.Stage,
-                CreatedAtUtc = d.CreatedAtUtc
+                CreatedAtUtc = d.CreatedAtUtc,
+                UpdatedAtUtc = d.UpdatedAtUtc
             })
             .ToList();
 
@@ -80,11 +81,13 @@ public sealed class CrmService : ICrmService
             {
                 Id = a.Id,
                 Subject = a.Subject,
+                ContactId = a.ContactId,
                 ContactName = a.Contact is null
                     ? "Unknown contact"
                     : $"{a.Contact.FirstName} {a.Contact.LastName}".Trim(),
                 Type = a.Type,
                 DueDate = a.DueDate,
+                Notes = a.Notes,
                 IsCompleted = a.IsCompleted
             })
             .ToList();
@@ -1379,6 +1382,25 @@ public sealed class CrmService : ICrmService
         activity.IsCompleted = !activity.IsCompleted;
         await _context.SaveChangesAsync(ct);
         return activity;
+    }
+
+    public async Task<Activity?> UpdateActivityAsync(Activity activity, CancellationToken ct = default)
+    {
+        var existing = await _context.Activities.FindAsync(new object[] { activity.Id }, ct);
+        if (existing is null)
+        {
+            return null;
+        }
+
+        existing.Subject = activity.Subject;
+        existing.Type = activity.Type;
+        existing.DueDate = activity.DueDate;
+        existing.Notes = activity.Notes;
+        existing.IsCompleted = activity.IsCompleted;
+        existing.ContactId = activity.ContactId;
+
+        await _context.SaveChangesAsync(ct);
+        return existing;
     }
 
     public async Task<bool> DeleteActivityAsync(int id, CancellationToken ct = default)

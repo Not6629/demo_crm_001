@@ -1,0 +1,24 @@
+.pipeline-board {
+    scrollbar-width: auto;
+    scrollbar-color: #343a40 #e9ecef;
+    scroll-padding-bottom: 0.5rem;
+}
+
+.pipeline-board::-webkit-scrollbar {
+    height: 12px;
+}
+
+.pipeline-board::-webkit-scrollbar-track {
+    background: #e9ecef;
+    border-radius: 999px;
+}
+
+.pipeline-board::-webkit-scrollbar-thumb {
+    background: #343a40;
+    border-radius: 999px;
+    border: 2px solid #e9ecef;
+}
+
+.pipeline-board::-webkit-scrollbar-thumb:hover {
+    background: #212529;
+}

@@ -1,0 +1,33 @@
+.dashboard-tasks-scroll {
+    max-height: 20rem;
+    overflow-y: auto;
+    scrollbar-width: auto;
+    scrollbar-color: #343a40 #e9ecef;
+}
+
+.dashboard-tasks-scroll thead th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--bs-tertiary-bg, #f8f9fa);
+}
+
+.dashboard-tasks-scroll::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+}
+
+.dashboard-tasks-scroll::-webkit-scrollbar-track {
+    background: #e9ecef;
+    border-radius: 999px;
+}
+
+.dashboard-tasks-scroll::-webkit-scrollbar-thumb {
+    background: #343a40;
+    border-radius: 999px;
+    border: 2px solid #e9ecef;
+}
+
+.dashboard-tasks-scroll::-webkit-scrollbar-thumb:hover {
+    background: #212529;
+}

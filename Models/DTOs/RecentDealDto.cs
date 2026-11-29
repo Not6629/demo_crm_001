@@ -18,4 +18,6 @@ public sealed class RecentDealDto
     public DealStage Stage { get; set; }
 
     public DateTime CreatedAtUtc { get; set; }
+
+    public DateTime UpdatedAtUtc { get; set; }
 }

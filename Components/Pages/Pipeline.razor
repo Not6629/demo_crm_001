@@ -40,7 +40,7 @@
             <button type="button" class="btn-close" aria-label="Close form" @onclick="CancelForm"></button>
         </div>
         <div class="card-body">
-            <EditForm Model="dealForm" OnValidSubmit="SaveDealAsync">
+            <EditForm Model="dealForm" OnValidSubmit="SaveDealAsync" @onkeydown="@CheckKey">
                 <DataAnnotationsValidator />
                 <ValidationSummary class="text-danger small" />
 
@@ -206,7 +206,8 @@
                     </div>
 
                     <div class="d-flex gap-2 mt-4">
-                        <button class="btn btn-primary btn-sm" type="submit">@(editingDealId.HasValue ? "Save changes" : "Create deal")</button>
+                        <button class="btn btn-primary btn-sm" type="submit"
+                                @onclick="() => allowSubmit = true">@(editingDealId.HasValue ? "Save changes" : "Create deal")</button>
                         <button class="btn btn-outline-secondary btn-sm" type="button" @onclick="CancelForm">Cancel</button>
                     </div>
                 </EditForm>
@@ -214,7 +215,7 @@
         </div>
     }
 
-    <div class="row g-3 mb-4">
+    @* <div class="row g-3 mb-4">
         <div class="col-12 col-md-6">
             <div class="card border-primary shadow-sm h-100">
                 <div class="card-body d-flex justify-content-between align-items-center">
@@ -226,6 +227,7 @@
                 </div>
             </div>
         </div>
+
         <div class="col-12 col-md-6">
             <div class="card border-success shadow-sm h-100">
                 <div class="card-body d-flex justify-content-between align-items-center">
@@ -237,7 +239,7 @@
                 </div>
             </div>
         </div>
-    </div>
+    </div> *@
 
     <div class="card shadow-sm mb-3">
         <div class="card-body py-2 d-flex flex-wrap justify-content-between align-items-center gap-2">
@@ -259,6 +261,11 @@
                         @onclick="() => staleOnly = !staleOnly">
                     <span aria-hidden="true">⚠</span> Show Stale Deals Only (7d+)
                 </button>
+                <div class="form-check form-switch mb-0">
+                    <input class="form-check-input" type="checkbox" role="switch" id="show-closed-deals"
+                           @bind="showClosedDeals" />
+                    <label class="form-check-label small" for="show-closed-deals">Show Closed Deals</label>
+                </div>
             </div>
             <span class="text-muted small">Found @FilteredDeals.Count @(FilteredDeals.Count == 1 ? "deal" : "deals")</span>
         </div>
@@ -274,11 +281,12 @@
     }
     else if (boardView)
     {
-        <div class="d-flex flex-row flex-nowrap gap-3 overflow-auto pb-3 align-items-stretch">
-            @foreach (var stage in Stages)
+        <div class="pipeline-board d-flex flex-row flex-nowrap gap-3 overflow-x-auto pb-3 align-items-stretch"
+             style="max-height: 70vh; transform: rotateX(180deg);">
+            @foreach (var stage in VisibleStages)
             {
                 var stageDeals = DealsForStage(stage);
-                <div class="card shadow-sm flex-grow-1 flex-shrink-0" style="min-width: 17rem;">
+                <div class="card shadow-sm flex-grow-1 flex-shrink-0" style="min-width: 17rem; transform: rotateX(180deg);">
                     <div class="card-header bg-white border-bottom border-3 @StageBorderClass(stage) py-2">
                         <div class="d-flex justify-content-between align-items-center">
                             <span class="fw-semibold small">@SplitCamel(stage.ToString())</span>
@@ -286,7 +294,7 @@
                         </div>
                         <div class="small text-muted mt-1">@FormatMoney(StageTotal(stage))</div>
                     </div>
-                    <div class="card-body p-2">
+                    <div class="card-body p-2 overflow-y-auto">
                         @if (stageDeals.Count == 0)
                         {
                             <div class="text-center text-muted small py-4">No deals</div>
@@ -308,7 +316,7 @@
                                             }
                                         </div>
                                         <div class="small text-muted mb-2">PO: @(string.IsNullOrEmpty(deal.PurchaseOrderNumber) ? "—" :
-                                                                    deal.PurchaseOrderNumber)</div>
+                                                                                                                                                                                                        deal.PurchaseOrderNumber)</div>
                                             <div class="small text-muted mb-1">
                                                 <a href="/companies/@deal.CompanyId">@(deal.Company?.Name ?? "Unknown company")</a>
                                             </div>
@@ -347,13 +355,15 @@
                                             }
                                             else
                                             {
-                                                <div class="d-flex flex-wrap gap-1">
-                                                    <button class="btn btn-sm btn-outline-secondary" type="button" title="Move left"
-                                                            disabled="@(Array.IndexOf(Stages, deal.Stage) == 0)"
-                                                            @onclick="() => MoveDealAsync(deal, -1)">←</button>
-                                                    <button class="btn btn-sm btn-outline-secondary" type="button" title="Move right"
-                                                            disabled="@(Array.IndexOf(Stages, deal.Stage) == Stages.Length - 1)"
-                                                            @onclick="() => MoveDealAsync(deal, 1)">→</button>
+                                                <div class="d-flex flex-wrap align-items-center gap-1">
+                                                    <select @key="stageDropdownVersion" class="form-select form-select-sm" style="width: auto;"
+                                                            aria-label="Stage for @deal.Title" value="@deal.Stage"
+                                                            @onchange="args => ChangeDealStageAsync(deal, args)">
+                                                        @foreach (var optionStage in Stages)
+                                                        {
+                                                            <option value="@optionStage">@SplitCamel(optionStage.ToString())</option>
+                                                        }
+                                                    </select>
                                                     <button class="btn btn-sm btn-outline-primary" type="button"
                                                             @onclick="() => StartEdit(deal)">Edit</button>
                                                     <button class="btn btn-sm btn-outline-danger" type="button"
@@ -438,12 +448,14 @@ else
                                             }
                                             else
                                             {
-                                                <button class="btn btn-sm btn-outline-secondary" type="button" title="Move left"
-                                                        disabled="@(Array.IndexOf(Stages, deal.Stage) == 0)"
-                                                        @onclick="() => MoveDealAsync(deal, -1)">←</button>
-                                                <button class="btn btn-sm btn-outline-secondary" type="button" title="Move right"
-                                                        disabled="@(Array.IndexOf(Stages, deal.Stage) == Stages.Length - 1)"
-                                                        @onclick="() => MoveDealAsync(deal, 1)">→</button>
+                                                <select @key="stageDropdownVersion" class="form-select form-select-sm d-inline-block w-auto"
+                                                        aria-label="Stage for @deal.Title" value="@deal.Stage"
+                                                        @onchange="args => ChangeDealStageAsync(deal, args)">
+                                                    @foreach (var stage in Stages)
+                                                    {
+                                                        <option value="@stage">@SplitCamel(stage.ToString())</option>
+                                                    }
+                                                </select>
                                                 <button class="btn btn-sm btn-outline-primary" type="button"
                                                         @onclick="() => StartEdit(deal)">Edit</button>
                                                 <button class="btn btn-sm btn-outline-danger" type="button"
@@ -460,7 +472,19 @@ else
         }
 
 @code {
+    private bool allowSubmit = false;
+
+    private void CheckKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter")
+        {
+            allowSubmit = false;
+        }
+    }
     private static readonly DealStage[] Stages = Enum.GetValues<DealStage>();
+    private static readonly DealStage[] ActiveStages = Stages
+        .Where(stage => stage is not (DealStage.ClosedWon or DealStage.ClosedLost))
+        .ToArray();
 
     private IReadOnlyList<Deal> allDeals = Array.Empty<Deal>();
     private IReadOnlyList<Company> companies = Array.Empty<Company>();
@@ -469,12 +493,16 @@ else
     private string searchText = string.Empty;
     private bool boardView = true;
     private bool staleOnly;
+    private bool showClosedDeals = false;
+    private int stageDropdownVersion;
     private DealFormModel dealForm = new();
     private int? editingDealId;
     private int? dealIdToDelete;
     private bool showForm;
     private bool isLoading = true;
     private string? errorMessage;
+
+    private IReadOnlyList<DealStage> VisibleStages => showClosedDeals ? Stages : ActiveStages;
 
     private IReadOnlyList<Deal> FilteredDeals
     {
@@ -483,6 +511,13 @@ else
             IReadOnlyList<Deal> deals = staleOnly
                 ? allDeals.Where(IsStale).ToList()
                 : allDeals;
+
+            if (!showClosedDeals)
+            {
+                deals = deals
+                    .Where(d => d.Stage is not (DealStage.ClosedWon or DealStage.ClosedLost))
+                    .ToList();
+            }
 
             if (string.IsNullOrWhiteSpace(searchText))
             {
@@ -573,18 +608,16 @@ else
         dealIdToDelete = null;
     }
 
-    private async Task MoveDealAsync(Deal deal, int direction)
+    private async Task ChangeDealStageAsync(Deal deal, ChangeEventArgs args)
     {
-        var currentIndex = Array.IndexOf(Stages, deal.Stage);
-        var nextIndex = currentIndex + direction;
-        if (nextIndex < 0 || nextIndex >= Stages.Length)
+        if (!Enum.TryParse<DealStage>(args.Value?.ToString(), out var stage) || stage == deal.Stage)
         {
             return;
         }
 
         try
         {
-            var updated = await CrmService.UpdateDealStageAsync(deal.Id, Stages[nextIndex]);
+            var updated = await CrmService.UpdateDealStageAsync(deal.Id, stage);
             if (updated is null)
             {
                 errorMessage = "This deal no longer exists.";
@@ -592,15 +625,19 @@ else
                 return;
             }
 
-            // Mutating the loaded entity updates card placement, column totals
-            // and the summary strip on the next render - no page reload needed.
-            deal.Stage = updated.Stage;
-            deal.UpdatedAtUtc = updated.UpdatedAtUtc;
+            // Reload so card placement, column totals, summary figures and stock
+            // flags all reflect the service's ClosedWon/restore-stock rules.
+            await LoadDealsAsync();
             errorMessage = null;
         }
         catch
         {
-            errorMessage = "Unable to move the deal. Please try again.";
+            errorMessage = "Unable to change the deal stage. Please try again.";
+        }
+        finally
+        {
+            // Recreate the dropdowns so they always show the persisted stage.
+            stageDropdownVersion++;
         }
     }
 

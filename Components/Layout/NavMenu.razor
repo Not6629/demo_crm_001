@@ -32,9 +32,9 @@
                         <li class="nav-item">
                             <NavLink class="nav-link" href="/contacts">Contacts</NavLink>
                         </li>
-                        <li class="nav-item">
+                        @* <li class="nav-item">
                             <NavLink class="nav-link" href="/import">Import CSV</NavLink>
-                        </li>
+                        </li> *@
                         <AuthorizeView Roles="Admin">
                             <Authorized Context="adminContext">
                                 <li class="nav-item">
@@ -51,9 +51,9 @@
                         <li class="nav-item">
                             <NavLink class="nav-link" href="/profile">My Profile</NavLink>
                         </li>
-                        <li class="nav-item">
+                        <li class="nav-item" style="line-height: 40px;">
                             <form method="post" action="/account/logout" class="d-inline">
-                                <button class="btn btn-outline-light btn-sm" type="submit">Sign out</button>
+                                <button class="btn btn-outline-light btn-sm ms-2" type="submit">Sign out</button>
                             </form>
                         </li>
                     </Authorized>

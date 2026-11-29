@@ -10,8 +10,8 @@
     <div class="position-fixed top-0 start-0 w-100 h-100" style="z-index: 1040;" @onclick="() => showNotifications = false">
     </div>
 }
-<div class="dropdown">
-    <button class="btn btn-sm btn-outline-secondary position-relative" style="line-height:20px" type="button"
+<div class="dropdown" style="line-height:50px;">
+    <button class="btn btn-sm btn-outline-secondary position-relative" type="button"
             aria-label="Stale deal and filter renewal notifications" aria-expanded="@showNotifications"
             title="Stale deals & filter renewals" @onclick="ToggleNotificationsAsync">
         <span aria-hidden="true" style="font-size: 1.1rem;">🔔</span>
@@ -24,7 +24,7 @@
             </span>
         }
     </button>
-    <ul class="dropdown-menu dropdown-menu-end shadow @(showNotifications ? "show" : "")"
+    <ul class="dropdown-menu dropdown-menu-end shadow lh-base @(showNotifications ? "show" : "")"
         style="z-index: 1050; min-width: 28rem; right:0; max-height: 34rem; overflow-y: auto; overscroll-behavior: contain;"
         @onclick:stopPropagation="true">
         <li>

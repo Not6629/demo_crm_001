@@ -77,6 +77,7 @@ public interface ICrmService
     // Activities
     Task<IReadOnlyList<Activity>> GetActivitiesByContactIdAsync(int contactId, CancellationToken ct = default);
     Task<Activity> CreateActivityAsync(Activity activity, CancellationToken ct = default);
+    Task<Activity?> UpdateActivityAsync(Activity activity, CancellationToken ct = default);
     Task<Activity?> ToggleActivityCompleteAsync(int id, CancellationToken ct = default);
     Task<bool> DeleteActivityAsync(int id, CancellationToken ct = default);
 

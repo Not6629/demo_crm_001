@@ -2,6 +2,7 @@
 @rendermode InteractiveServer
 @attribute [Authorize]
 
+@using System.ComponentModel.DataAnnotations
 @using System.Text.RegularExpressions
 @using DemoCrm.Models
 @using DemoCrm.Models.DTOs
@@ -61,7 +62,7 @@ else
             <span>Filters Due for Replacement (Next 30 Days)</span>
             <span class="badge bg-info text-dark">@dueFilters.Count due</span>
         </div>
-        <div class="table-responsive">
+        <div class="table-responsive dashboard-tasks-scroll">
             <table class="table table-hover mb-0 align-middle">
                 <thead class="table-light">
                     <tr>
@@ -75,228 +76,336 @@ else
                 <tbody>
                     @if (dueFilters.Count == 0)
                     {
-                        <tr><td colspan="5" class="text-center text-muted py-4">No filter replacements are due in the next 30 days.</td></tr>
-                    }
-                    else
-                    {
-                        @foreach (var asset in dueFilters)
-                        {
-                            <tr @key="asset.Id">
-                                <td class="fw-semibold">@(asset.Company?.Name ?? "Unknown customer")</td>
-                                <td>@(asset.DeviceProduct?.Name ?? "Filtration system")</td>
-                                <td>@asset.LastFilterChangedDate.ToString("dd MMM yyyy")</td>
-                                <td>
-                                    <div>@asset.NextFilterDueDate.ToString("dd MMM yyyy")</div>
-                                    <span class="badge @DueBadgeClass(DaysUntil(asset.NextFilterDueDate))">
-                                        @DueLabel(DaysUntil(asset.NextFilterDueDate))
-                                    </span>
-                                </td>
-                                <td class="text-end">
-                                    <button class="btn btn-sm btn-outline-primary text-nowrap"
-                                            type="button"
-                                            @onclick="() => CreateRenewalDealAsync(asset.Id)">
-                                        Create Renewal Deal
-                                    </button>
-                                </td>
-                            </tr>
+                        <tr><td colspan="5" class="text-center text-muted py-4">No filter replacements are due in the next 30
+                            days.</td></tr>
                         }
-                    }
-                </tbody>
-            </table>
+                    else
+                        {
+                            @foreach (var asset in dueFilters)
+                            {
+                                <tr @key="asset.Id">
+                                    <td class="fw-semibold">@(asset.Company?.Name ?? "Unknown customer")</td>
+                                    <td>@(asset.DeviceProduct?.Name ?? "Filtration system")</td>
+                                    <td>@asset.LastFilterChangedDate.ToString("dd MMM yyyy")</td>
+                                    <td>
+                                        <div>@asset.NextFilterDueDate.ToString("dd MMM yyyy")</div>
+                                        <span class="badge @DueBadgeClass(DaysUntil(asset.NextFilterDueDate))">
+                                            @DueLabel(DaysUntil(asset.NextFilterDueDate))
+                                        </span>
+                                    </td>
+                                    <td class="text-end">
+                                        <button class="btn btn-sm btn-outline-primary text-nowrap" type="button"
+                                                @onclick="() => CreateRenewalDealAsync(asset.Id)">
+                                            Create Renewal Deal
+                                        </button>
+                                    </td>
+                                </tr>
+                            }
+                        }
+                    </tbody>
+                </table>
+            </div>
         </div>
-    </div>
-    @if (!string.IsNullOrEmpty(renewalError))
-    {
-        <div class="alert alert-danger py-2">@renewalError</div>
-    }
+        @if (!string.IsNullOrEmpty(renewalError))
+        {
+            <div class="alert alert-danger py-2">@renewalError</div>
+        }
 
-    <div class="row g-3 mb-4">
-        <div class="col-12 col-sm-6 col-xl-3">
-            <div class="card border-primary shadow-sm h-100">
-                <div class="card-body">
-                    <div class="d-flex justify-content-between align-items-center">
-                        <span class="text-muted small">Open Pipeline Value</span>
-                        <span class="badge bg-primary">OPEN</span>
+        <div class="row g-3 mb-4">
+            <div class="col-12 col-sm-6 col-xl-3">
+                <div class="card border-primary shadow-sm h-100">
+                    <div class="card-body">
+                        <div class="d-flex justify-content-between align-items-center">
+                            <span class="text-muted small">Open Pipeline Value</span>
+                            <span class="badge bg-primary">OPEN</span>
+                        </div>
+                        <h2 class="card-title mt-3 mb-0">@FormatMoney(summary.OpenPipelineValue)</h2>
                     </div>
-                    <h2 class="card-title mt-3 mb-0">@FormatMoney(summary.OpenPipelineValue)</h2>
+                </div>
+            </div>
+            <div class="col-12 col-sm-6 col-xl-3">
+                <div class="card border-success shadow-sm h-100">
+                    <div class="card-body">
+                        <div class="d-flex justify-content-between align-items-center">
+                            <span class="text-muted small">Closed Won Revenue</span>
+                            <span class="badge bg-success">WON</span>
+                        </div>
+                        <h2 class="card-title mt-3 mb-0">@FormatMoney(summary.WonRevenue)</h2>
+                    </div>
+                </div>
+            </div>
+            <div class="col-12 col-sm-6 col-xl-3">
+                <div class="card shadow-sm h-100">
+                    <div class="card-body">
+                        <div class="d-flex justify-content-between align-items-center">
+                            <span class="text-muted small">Total Contacts</span>
+                            <span class="badge bg-secondary">PEOPLE</span>
+                        </div>
+                        <h2 class="card-title mt-3 mb-0">@summary.TotalContacts</h2>
+                    </div>
+                </div>
+            </div>
+            <div class="col-12 col-sm-6 col-xl-3">
+                <div class="card shadow-sm h-100">
+                    <div class="card-body">
+                        <div class="d-flex justify-content-between align-items-center">
+                            <span class="text-muted small">Total Companies</span>
+                            <span class="badge bg-secondary">ACCOUNTS</span>
+                        </div>
+                        <h2 class="card-title mt-3 mb-0">@summary.TotalCompanies</h2>
+                    </div>
                 </div>
             </div>
         </div>
-        <div class="col-12 col-sm-6 col-xl-3">
-            <div class="card border-success shadow-sm h-100">
-                <div class="card-body">
-                    <div class="d-flex justify-content-between align-items-center">
-                        <span class="text-muted small">Closed Won Revenue</span>
-                        <span class="badge bg-success">WON</span>
-                    </div>
-                    <h2 class="card-title mt-3 mb-0">@FormatMoney(summary.WonRevenue)</h2>
-                </div>
-            </div>
-        </div>
-        <div class="col-12 col-sm-6 col-xl-3">
-            <div class="card shadow-sm h-100">
-                <div class="card-body">
-                    <div class="d-flex justify-content-between align-items-center">
-                        <span class="text-muted small">Total Contacts</span>
-                        <span class="badge bg-secondary">PEOPLE</span>
-                    </div>
-                    <h2 class="card-title mt-3 mb-0">@summary.TotalContacts</h2>
-                </div>
-            </div>
-        </div>
-        <div class="col-12 col-sm-6 col-xl-3">
-            <div class="card shadow-sm h-100">
-                <div class="card-body">
-                    <div class="d-flex justify-content-between align-items-center">
-                        <span class="text-muted small">Total Companies</span>
-                        <span class="badge bg-secondary">ACCOUNTS</span>
-                    </div>
-                    <h2 class="card-title mt-3 mb-0">@summary.TotalCompanies</h2>
-                </div>
-            </div>
-        </div>
-    </div>
 
-    <div class="card shadow-sm mb-4">
-        <div class="card-header fw-semibold bg-white">Pipeline Breakdown</div>
-        <div class="card-body">
-            @{
-                var maxCount = summary.DealsByStage.Values.DefaultIfEmpty(1).Max();
-                var totalCount = summary.DealsByStage.Values.Sum();
-            }
-            <div class="row g-3">
-                @foreach (var stage in Enum.GetValues<DealStage>())
-                {
-                    var count = summary.DealsByStage.GetValueOrDefault(stage);
-                    var percent = maxCount == 0 ? 0 : (int)Math.Round(count * 100.0 / totalCount);
-                    <div class="col-6 col-md-4 col-xl-2">
-                        <div class="border rounded p-3 h-100">
-                            <div class="d-flex justify-content-between align-items-center gap-2">
-                                <span class="small text-muted">@SplitCamel(stage.ToString())</span>
-                                <span class="badge @StageBadgeClass(stage)">@count</span>
+        <div class="card shadow-sm mb-4">
+            <div class="card-header fw-semibold bg-white">Pipeline Breakdown</div>
+            <div class="card-body">
+                @{
+                    var maxCount = summary.DealsByStage.Values.DefaultIfEmpty(1).Max();
+                    var totalCount = summary.DealsByStage.Values.Sum();
+                }
+                <div class="row g-3">
+                    @foreach (var stage in Enum.GetValues<DealStage>())
+                    {
+                        var count = summary.DealsByStage.GetValueOrDefault(stage);
+                        var percent = maxCount == 0 ? 0 : (int)Math.Round(count * 100.0 / totalCount);
+                        <div class="col-6 col-md-4 col-xl-2">
+                            <div class="border rounded p-3 h-100">
+                                <div class="d-flex justify-content-between align-items-center gap-2">
+                                    <span class="small text-muted">@SplitCamel(stage.ToString())</span>
+                                    <span class="badge @StageBadgeClass(stage)">@count</span>
+                                </div>
+                                <div class="progress mt-3" style="height: 6px;">
+                                    <div class="progress-bar @StageProgressClass(stage)" role="progressbar" style="width: @percent%"
+                                         aria-valuenow="@percent" aria-valuemin="0" aria-valuemax="100"></div>
+                                </div>
                             </div>
-                            <div class="progress mt-3" style="height: 6px;">
-                                <div class="progress-bar @StageProgressClass(stage)"
-                                     role="progressbar"
-                                     style="width: @percent%"
-                                     aria-valuenow="@percent"
-                                     aria-valuemin="0"
-                                     aria-valuemax="100"></div>
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+
+        <div class="row g-4">
+            <div class="col-12 col-lg-6">
+                <div class="card shadow-sm h-100">
+                    <div class="card-header fw-semibold bg-white">Recent Deals</div>
+                    <div class="table-responsive dashboard-tasks-scroll">
+                        <table class="table table-hover mb-0 align-middle">
+                            <thead class="table-light">
+                                <tr>
+                                    <th>Title</th>
+                                    <th>Company</th>
+                                    <th class="text-end">Amount</th>
+                                    <th>Date</th>
+                                    <th>Stage</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @if (summary.RecentDeals.Count == 0)
+                                {
+                                    <tr><td colspan="5" class="text-center text-muted py-4">No deals yet.</td></tr>
+                                }
+                                else
+                                {
+                                    @foreach (var deal in summary.RecentDeals)
+                                    {
+                                        var wasUpdated = deal.UpdatedAtUtc > deal.CreatedAtUtc.AddMinutes(1);
+                                        var displayedDate = wasUpdated ? deal.UpdatedAtUtc : deal.CreatedAtUtc;
+                                        <tr>
+                                            <td class="fw-semibold">@deal.Title</td>
+                                            <td>@deal.CompanyName</td>
+                                            <td class="text-end">@FormatMoney(deal.Amount)</td>
+                                            <td>
+                                                <div>@displayedDate.ToString("MMM dd, yyyy")</div>
+                                                @* <span class="badge @(wasUpdated ? "bg-info text-dark" : "bg-light text-dark border")">
+                                                @(wasUpdated ? "Updated" : "Created")
+                                            </span> *@
+                                            </td>
+                                            <td><span class="badge @StageBadgeClass(deal.Stage)">@SplitCamel(deal.Stage.ToString())</span></td>
+                                        </tr>
+                                    }
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-12 col-lg-6">
+                <div class="card shadow-sm h-100">
+                    <div class="card-header fw-semibold bg-white d-flex justify-content-between align-items-center">
+                        <span>Upcoming Tasks</span>
+                        <button class="btn btn-sm" style="border: solid black 0.2px" type="button"
+                                @onclick="StartCreateActivity">+ New Task</button>
+                    </div>
+                    <div class="table-responsive dashboard-tasks-scroll">
+                        <table class="table table-hover mb-0 align-middle">
+                            <thead class="table-light">
+                                <tr>
+                                    <th style="width: 3rem;">Done</th>
+                                    <th>Task</th>
+                                    <th>Contact</th>
+                                    <th>Due</th>
+                                    <th class="text-end">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @if (summary.UpcomingActivities.Count == 0)
+                                {
+                                    <tr><td colspan="5" class="text-center text-muted py-4">No open tasks.</td></tr>
+                                }
+                                else
+                                {
+                                    @foreach (var activity in summary.UpcomingActivities)
+                                    {
+                                        <tr @key="activity.Id">
+                                            <td>
+                                                <input class="form-check-input" type="checkbox" checked="@activity.IsCompleted"
+                                                       @onchange="args => ToggleActivityAsync(activity, args)"
+                                                       aria-label="Mark @activity.Subject as complete" />
+                                            </td>
+                                            <td>
+                                                <div class="fw-semibold">@activity.Subject</div>
+                                                <span class="badge bg-light text-dark border">@activity.Type</span>
+                                            </td>
+                                            <td>@activity.ContactName</td>
+                                            <td>@(activity.DueDate?.ToString("MMM dd") ?? "No date")</td>
+                                            <td class="text-end text-nowrap">
+                                                @if (activityIdToDelete == activity.Id)
+                                                {
+                                                    <span class="small text-danger me-1">Delete?</span>
+                                                    <button class="btn btn-sm btn-danger" type="button"
+                                                            @onclick="() => DeleteActivityAsync(activity.Id)">Confirm</button>
+                                                    <button class="btn btn-sm btn-outline-secondary" type="button"
+                                                            @onclick="() => activityIdToDelete = null">Cancel</button>
+                                                }
+                                                else
+                                                {
+                                                    <button class="btn btn-sm btn-outline-primary" type="button"
+                                                            @onclick="() => StartEditActivity(activity)">Edit</button>
+                                                    <button class="btn btn-sm btn-outline-danger" type="button"
+                                                            @onclick="() => activityIdToDelete = activity.Id">Delete</button>
+                                                }
+                                            </td>
+                                        </tr>
+                                    }
+                                }
+
+                            </tbody>
+                        </table></div>
+                    </div>
+                </div>
+            </div>
+        }
+
+        @if (showActivityModal)
+        {
+            <div class="modal fade show d-block" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="task-modal-title">
+                <div class="modal-dialog modal-dialog-centered" role="document">
+                    <div class="modal-content">
+                        <EditForm Model="activityForm" OnValidSubmit="SaveActivityAsync">
+                            <DataAnnotationsValidator />
+                            <div class="modal-header">
+                                <h2 class="modal-title h5" id="task-modal-title">@(editingActivityId == 0 ? "New task" : "Edit task")</h2>
+                                <button type="button" class="btn-close" aria-label="Close task modal"
+                                        @onclick="CancelEditActivity"></button>
+                            </div>
+                            <div class="modal-body">
+                                @if (!string.IsNullOrWhiteSpace(activityError))
+                                {
+                                    <div class="alert alert-danger py-2">@activityError</div>
+                                }
+                                <div class="mb-3">
+                                    <label class="form-label" for="task-contact">Contact</label>
+                                    <InputSelect id="task-contact" class="form-select" @bind-Value="activityForm.ContactId">
+                                        <option value="0">Select a contact</option>
+                                        @foreach (var contact in contacts)
+                                        {
+                                            <option value="@contact.Id">@contact.FirstName @contact.LastName (@(contact.Company?.Name ??
+                                                                                                                                                                                                                                            "No company"))</option>
+                                            }
+                                        </InputSelect>
+                                        <ValidationMessage For="() => activityForm.ContactId" class="text-danger small" />
+                                    </div>
+                                    <div class="mb-3">
+                                        <label class="form-label" for="task-subject">Subject</label>
+                                        <InputText id="task-subject" class="form-control" @bind-Value="activityForm.Subject" />
+                                        <ValidationMessage For="() => activityForm.Subject" class="text-danger small" />
+                                    </div>
+                                    <div class="row g-3">
+                                        <div class="col-sm-6">
+                                            <label class="form-label" for="task-type">Type</label>
+                                            <InputSelect id="task-type" class="form-select" @bind-Value="activityForm.Type">
+                                                @foreach (var type in Enum.GetValues<ActivityType>())
+                                                {
+                                                    <option value="@type">@type</option>
+                                                }
+                                            </InputSelect>
+                                        </div>
+                                        <div class="col-sm-6">
+                                            <label class="form-label" for="task-due">Due date</label>
+                                            <InputDate id="task-due" class="form-control" @bind-Value="activityForm.DueDate" />
+                                        </div>
+                                    </div>
+                                    <div class="mb-3 mt-3">
+                                        <label class="form-label" for="task-notes">Notes</label>
+                                        <InputTextArea id="task-notes" class="form-control" rows="3" @bind-Value="activityForm.Notes" />
+                                    </div>
+                                    @* <div class="form-check">
+                            <InputCheckbox id="task-completed" class="form-check-input"
+                                           @bind-Value="activityForm.IsCompleted" />
+                            <label class="form-check-label" for="task-completed">Completed</label>
+                        </div> *@
+                                </div>
+                                <div class="modal-footer">
+                                    <button class="btn btn-outline-secondary btn-sm" type="button"
+                                            @onclick="CancelEditActivity">Cancel</button>
+                                    <button class="btn btn-primary btn-sm" type="submit">@(editingActivityId == 0 ? "Create task" :
+                                                                                                                                                                                              "Save changes")</button>
+                                    </div>
+                                </EditForm>
                             </div>
                         </div>
                     </div>
+                    <div class="modal-backdrop fade show"></div>
                 }
-            </div>
-        </div>
-    </div>
-
-    <div class="row g-4">
-        <div class="col-12 col-lg-6">
-            <div class="card shadow-sm h-100">
-                <div class="card-header fw-semibold bg-white">Recent Deals</div>
-                <div class="table-responsive">
-                    <table class="table table-hover mb-0 align-middle">
-                        <thead class="table-light">
-                            <tr>
-                                <th>Title</th>
-                                <th>Company</th>
-                                <th class="text-end">Amount</th>
-                                <th>Stage</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            @if (summary.RecentDeals.Count == 0)
-                            {
-                                <tr><td colspan="4" class="text-center text-muted py-4">No deals yet.</td></tr>
-                            }
-                            else
-                            {
-                                @foreach (var deal in summary.RecentDeals)
-                                {
-                                    <tr>
-                                        <td class="fw-semibold">@deal.Title</td>
-                                        <td>@deal.CompanyName</td>
-                                        <td class="text-end">@FormatMoney(deal.Amount)</td>
-                                        <td><span class="badge @StageBadgeClass(deal.Stage)">@SplitCamel(deal.Stage.ToString())</span></td>
-                                    </tr>
-                                }
-                            }
-                        </tbody>
-                    </table>
-                </div>
-            </div>
-        </div>
-
-        <div class="col-12 col-lg-6">
-            <div class="card shadow-sm h-100">
-                <div class="card-header fw-semibold bg-white">Upcoming Tasks</div>
-                <div class="table-responsive">
-                    <table class="table table-hover mb-0 align-middle">
-                        <thead class="table-light">
-                            <tr>
-                                <th style="width: 3rem;">Done</th>
-                                <th>Task</th>
-                                <th>Contact</th>
-                                <th>Due</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            @if (summary.UpcomingActivities.Count == 0)
-                            {
-                                <tr><td colspan="4" class="text-center text-muted py-4">No open tasks.</td></tr>
-                            }
-                            else
-                            {
-                                @foreach (var activity in summary.UpcomingActivities)
-                                {
-                                    <tr @key="activity.Id">
-                                        <td>
-                                            <input class="form-check-input"
-                                                   type="checkbox"
-                                                   checked="@activity.IsCompleted"
-                                                   @onchange="args => ToggleActivityAsync(activity, args)"
-                                                   aria-label="Mark @activity.Subject as complete" />
-                                        </td>
-                                        <td>
-                                            <div class="fw-semibold">@activity.Subject</div>
-                                            <span class="badge bg-light text-dark border">@activity.Type</span>
-                                        </td>
-                                        <td>@activity.ContactName</td>
-                                        <td>@(activity.DueDate?.ToString("MMM dd") ?? "No date")</td>
-                                    </tr>
-                                }
-                            }
-                        </tbody>
-                    </table>
-                </div>
-            </div>
-        </div>
-    </div>
-}
 
 @code {
     private DashboardSummaryDto? summary;
     private IReadOnlyList<Deal> staleDeals = Array.Empty<Deal>();
     private IReadOnlyList<CustomerFilterAsset> dueFilters = Array.Empty<CustomerFilterAsset>();
+    private IReadOnlyList<Contact> contacts = Array.Empty<Contact>();
     private bool staleBannerDismissed;
     private string? renewalError;
+    private bool showActivityModal;
+    private int editingActivityId;
+    private ActivityEditModel activityForm = new();
+    private int? activityIdToDelete;
+    private string? activityError;
 
-    protected override async Task OnInitializedAsync()
+    protected override async Task OnInitializedAsync() => await LoadDashboardAsync();
+
+    private async Task LoadDashboardAsync()
     {
         summary = await CrmService.GetDashboardSummaryAsync();
         try
         {
             var staleTask = CrmService.GetStaleDealsAsync();
             var renewalTask = CrmService.GetDueFilterRenewalsAsync();
-            await Task.WhenAll(staleTask, renewalTask);
+            var contactsTask = CrmService.GetAllContactsAsync();
+            await Task.WhenAll(staleTask, renewalTask, contactsTask);
             staleDeals = staleTask.Result;
             dueFilters = renewalTask.Result;
+            contacts = contactsTask.Result;
         }
         catch
         {
             // The rest of the dashboard is still useful if alerts cannot load.
             staleDeals = Array.Empty<Deal>();
             dueFilters = Array.Empty<CustomerFilterAsset>();
+            contacts = Array.Empty<Contact>();
         }
     }
 
@@ -368,6 +477,100 @@ else
         }
     }
 
+    private void StartCreateActivity()
+    {
+        editingActivityId = 0;
+        showActivityModal = true;
+        activityIdToDelete = null;
+        activityError = null;
+        activityForm = new ActivityEditModel();
+    }
+
+    private void StartEditActivity(UpcomingActivityDto activity)
+    {
+        editingActivityId = activity.Id;
+        showActivityModal = true;
+        activityIdToDelete = null;
+        activityError = null;
+        activityForm = new ActivityEditModel
+        {
+            ContactId = activity.ContactId,
+            Subject = activity.Subject,
+            Type = activity.Type,
+            DueDate = activity.DueDate,
+            Notes = activity.Notes,
+            IsCompleted = activity.IsCompleted
+        };
+    }
+
+    private void CancelEditActivity()
+    {
+        showActivityModal = false;
+        editingActivityId = 0;
+        activityForm = new ActivityEditModel();
+        activityError = null;
+    }
+
+    private async Task SaveActivityAsync()
+    {
+        if (!showActivityModal)
+        {
+            return;
+        }
+
+        try
+        {
+            var activity = new Activity
+            {
+                Id = editingActivityId,
+                ContactId = activityForm.ContactId,
+                Subject = activityForm.Subject.Trim(),
+                Type = activityForm.Type,
+                DueDate = activityForm.DueDate,
+                Notes = activityForm.Notes,
+                IsCompleted = activityForm.IsCompleted
+            };
+
+            if (editingActivityId == 0)
+            {
+                await CrmService.CreateActivityAsync(activity);
+            }
+            else
+            {
+                var updated = await CrmService.UpdateActivityAsync(activity);
+                if (updated is null)
+                {
+                    activityError = "This task no longer exists. Refresh the page and try again.";
+                    return;
+                }
+            }
+
+            CancelEditActivity();
+            await LoadDashboardAsync();
+        }
+        catch
+        {
+            activityError = "Unable to save the task. Please try again.";
+        }
+    }
+
+    private async Task DeleteActivityAsync(int id)
+    {
+        try
+        {
+            await CrmService.DeleteActivityAsync(id);
+            await LoadDashboardAsync();
+        }
+        catch
+        {
+            // Keep the task in the list so the user can retry.
+        }
+        finally
+        {
+            activityIdToDelete = null;
+        }
+    }
+
     private static string FormatMoney(decimal value) => value.ToString("C2");
 
     private static string SplitCamel(string value) =>
@@ -393,4 +596,22 @@ else
         DealStage.ClosedLost => "bg-danger",
         _ => "bg-secondary"
     };
+
+    private sealed class ActivityEditModel
+    {
+        [Range(1, int.MaxValue, ErrorMessage = "Please select a contact.")]
+        public int ContactId { get; set; }
+
+        [Required(ErrorMessage = "A subject is required.")]
+        [MaxLength(200)]
+        public string Subject { get; set; } = string.Empty;
+
+        public ActivityType Type { get; set; } = ActivityType.Note;
+
+        public DateTime? DueDate { get; set; }
+
+        public string? Notes { get; set; }
+
+        public bool IsCompleted { get; set; }
+    }
 }

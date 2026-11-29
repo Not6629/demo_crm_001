@@ -17,5 +17,9 @@ public sealed class UpcomingActivityDto
 
     public DateTime? DueDate { get; set; }
 
+    public string? Notes { get; set; }
+
     public bool IsCompleted { get; set; }
+
+    public int ContactId { get; set; }
 }

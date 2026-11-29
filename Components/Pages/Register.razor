@@ -1,6 +1,14 @@
 @page "/register"
+@rendermode InteractiveServer
 
+@using System.ComponentModel.DataAnnotations
+@using DemoCrm.Data
+@using DemoCrm.Services
 @using Microsoft.AspNetCore.Components
+@using Microsoft.EntityFrameworkCore
+@inject ApplicationDbContext Db
+@inject IOtpService OtpService
+@inject ILogger<Register> Logger
 
 <PageTitle>Register</PageTitle>
 
@@ -10,30 +18,89 @@
             <div class="card-body p-4">
                 <h1 class="h4 mb-3">Create a Demo CRM account</h1>
 
-                @if (ErrorMessage is not null)
+                @if (!string.IsNullOrWhiteSpace(_errorMessage))
                 {
-                    <div class="alert alert-danger" role="alert">@ErrorMessage</div>
+                    <div class="alert alert-danger" role="alert">@_errorMessage</div>
                 }
 
-                <form method="post" action="/account/register">
-                    <div class="mb-3">
-                        <label class="form-label" for="register-name">Full name</label>
-                        <input id="register-name" name="FullName" type="text" class="form-control"
-                               maxlength="100" autocomplete="name" required />
+                @if (!string.IsNullOrWhiteSpace(_statusMessage))
+                {
+                    <div class="alert alert-info" role="alert">@_statusMessage</div>
+                }
+
+                @if (!_otpRequested)
+                {
+                    <EditForm Model="_model" OnValidSubmit="RequestOtpAsync">
+                        <DataAnnotationsValidator />
+                        <ValidationSummary class="text-danger" />
+
+                        <div class="mb-3">
+                            <label class="form-label" for="register-name">Full name</label>
+                            <InputText id="register-name" @bind-Value="_model.FullName" class="form-control"
+                                       maxlength="100" autocomplete="name" />
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label" for="register-email">Email</label>
+                            <InputText id="register-email" @bind-Value="_model.Email" type="email" class="form-control"
+                                       maxlength="256" autocomplete="email" />
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label" for="register-password">Password</label>
+                            <InputText id="register-password" @bind-Value="_model.Password" type="password" class="form-control"
+                                       autocomplete="new-password" />
+                            <div class="form-text">Use at least 6 characters.</div>
+                        </div>
+                        <button class="btn btn-primary w-100" type="submit" disabled="@_isSubmitting">
+                            @(_isSubmitting ? "Sending OTP..." : "Request Approval OTP")
+                        </button>
+                    </EditForm>
+                }
+                else
+                {
+                    <form method="post" action="/account/register">
+                        <input type="hidden" name="FullName" value="@_model.FullName" />
+                        <input type="hidden" name="Email" value="@_model.Email" />
+                        @if (!string.IsNullOrWhiteSpace(_model.Password))
+                        {
+                            <input type="hidden" name="Password" value="@_model.Password" />
+                        }
+
+                        <div class="mb-3">
+                            <label class="form-label">Full name</label>
+                            <input class="form-control" value="@_model.FullName" disabled />
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">Email</label>
+                            <input class="form-control" value="@_model.Email" disabled />
+                        </div>
+                        @if (string.IsNullOrWhiteSpace(_model.Password))
+                        {
+                            <div class="mb-3">
+                                <label class="form-label" for="register-password-confirm">Password</label>
+                                <input id="register-password-confirm" name="Password" type="password" class="form-control"
+                                       minlength="6" autocomplete="new-password" required />
+                                <div class="form-text">Re-enter your password to complete registration.</div>
+                            </div>
+                        }
+                        <div class="mb-3">
+                            <label class="form-label" for="register-otp">Approval OTP</label>
+                            <input id="register-otp" name="Otp" type="text" class="form-control"
+                                   inputmode="numeric" pattern="[0-9]{6}" maxlength="6" minlength="6"
+                                   autocomplete="one-time-code" required />
+                            <div class="form-text">Enter the 6-digit code sent to the administrator's email.</div>
+                        </div>
+                        <button class="btn btn-primary w-100" type="submit">Verify &amp; Create Account</button>
+                    </form>
+
+                    <div class="mt-3 d-flex justify-content-between small">
+                        <button type="button" class="btn btn-link p-0 align-baseline" @onclick="RequestOtpAsync" disabled="@_isSubmitting">
+                            @(_isSubmitting ? "Resending..." : "Resend OTP")
+                        </button>
+                        <button type="button" class="btn btn-link p-0 align-baseline" @onclick="ResetFlow" disabled="@_isSubmitting">
+                            Edit details
+                        </button>
                     </div>
-                    <div class="mb-3">
-                        <label class="form-label" for="register-email">Email</label>
-                        <input id="register-email" name="Email" type="email" class="form-control"
-                               maxlength="256" autocomplete="email" required />
-                    </div>
-                    <div class="mb-3">
-                        <label class="form-label" for="register-password">Password</label>
-                        <input id="register-password" name="Password" type="password" class="form-control"
-                               minlength="6" autocomplete="new-password" required />
-                        <div class="form-text">Use at least 6 characters.</div>
-                    </div>
-                    <button class="btn btn-primary w-100" type="submit">Register</button>
-                </form>
+                }
 
                 <div class="mt-3 text-center small text-muted">
                     Already have an account? <a href="/login">Back to Sign in</a>
@@ -47,11 +114,112 @@
     [SupplyParameterFromQuery]
     public string? Error { get; set; }
 
-    private string? ErrorMessage => Error switch
+    [SupplyParameterFromQuery(Name = "email")]
+    public string? QueryEmail { get; set; }
+
+    [SupplyParameterFromQuery(Name = "fullName")]
+    public string? QueryFullName { get; set; }
+
+    private readonly RegisterModel _model = new();
+    private bool _otpRequested;
+    private bool _isSubmitting;
+    private string? _errorMessage;
+    private string? _statusMessage;
+
+    protected override void OnParametersSet()
     {
-        "duplicate" => "An account with that email already exists.",
-        "invalid" => "Enter a valid name, email address and a password of at least 6 characters.",
-        null or "" => null,
-        _ => "Registration failed. Please try again."
-    };
+        if (!string.IsNullOrWhiteSpace(QueryFullName))
+        {
+            _model.FullName = QueryFullName.Trim();
+        }
+
+        if (!string.IsNullOrWhiteSpace(QueryEmail))
+        {
+            _model.Email = QueryEmail.Trim().ToLowerInvariant();
+        }
+
+        _errorMessage = Error switch
+        {
+            "duplicate" => "An account with that email already exists.",
+            "invalid" => "Enter a valid name, email address and a password of at least 6 characters.",
+            "otp" => "The approval OTP is invalid, expired, or has exceeded the maximum attempts. Request a new OTP to continue.",
+            null or "" => _errorMessage,
+            _ => "Registration failed. Please try again."
+        };
+
+        if (Error == "otp" && !string.IsNullOrWhiteSpace(_model.Email) && !string.IsNullOrWhiteSpace(_model.FullName))
+        {
+            _otpRequested = true;
+            _statusMessage ??= "Enter the latest approval OTP, or resend a new one.";
+        }
+    }
+
+    private async Task RequestOtpAsync()
+    {
+        _errorMessage = null;
+        _statusMessage = null;
+
+        var fullName = _model.FullName.Trim();
+        var normalizedEmail = _model.Email.Trim().ToLowerInvariant();
+        var password = _model.Password;
+
+        if (string.IsNullOrWhiteSpace(fullName) || fullName.Length > 100 ||
+            !new EmailAddressAttribute().IsValid(normalizedEmail) ||
+            (!_otpRequested && password.Length is < 6 or > 100))
+        {
+            _errorMessage = "Enter a valid name, email address and a password of at least 6 characters.";
+            return;
+        }
+
+        _model.FullName = fullName;
+        _model.Email = normalizedEmail;
+
+        _isSubmitting = true;
+        try
+        {
+            var emailExists = await Db.Users.AsNoTracking().AnyAsync(u => u.Email == normalizedEmail);
+            if (emailExists)
+            {
+                _errorMessage = "An account with that email already exists.";
+                return;
+            }
+
+            await OtpService.GenerateAndSendRegistrationOtpAsync(normalizedEmail, fullName);
+            _otpRequested = true;
+            _statusMessage = "An approval OTP has been sent to the administrator's email.";
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Failed to send registration OTP for {Email}", normalizedEmail);
+            _errorMessage = "Unable to send the approval OTP right now. Please try again later.";
+        }
+        finally
+        {
+            _isSubmitting = false;
+        }
+    }
+
+    private void ResetFlow()
+    {
+        _otpRequested = false;
+        _statusMessage = null;
+        _errorMessage = null;
+    }
+
+    private sealed class RegisterModel
+    {
+        [Required]
+        [MaxLength(100)]
+        public string FullName { get; set; } = string.Empty;
+
+        [Required]
+        [EmailAddress]
+        [MaxLength(256)]
+        public string Email { get; set; } = string.Empty;
+
+        [Required]
+        [MinLength(6)]
+        [MaxLength(100)]
+        public string Password { get; set; } = string.Empty;
+    }
 }

@@ -226,13 +226,13 @@ else
                             {
                                 var value = StageValue(report, stage);
                                 // Bar width stays relative to the largest stage; the label shows the share of total value.
-                                var count = report.DealsByStage.GetValueOrDefault(stage);
+                                var stageDealsCount = report.DealsByStage.GetValueOrDefault(stage);
                                 var barPct = stageMax <= 0m ? 0m : Math.Round(value / stageMax * 100m, 1);
                                 var sharePct = stageTotal <= 0m ? 0m : Math.Round(value / stageTotal * 100m, 1);
                                 <div>
                                     <div class="d-flex justify-content-between align-items-center mb-1 gap-2">
                                         <span class="small fw-semibold">@SplitCamel(stage.ToString())</span>
-                                        <span class="small text-muted">@FormatMoney(value) (@sharePct.ToString("0.#", CultureInfo.InvariantCulture)%)</span>
+                                        <span class="small text-muted">(@FormatMoney(value), @sharePct.ToString("0.#", CultureInfo.InvariantCulture)%) <span class="badge bg-light text-dark border">@stageDealsCount @(stageDealsCount == 1 ? "deal" : "deals")</span></span>
                                     </div>
                                     <div class="progress" style="height: 0.9rem;">
                                         <div class="progress-bar @StageProgressClass(stage)"
