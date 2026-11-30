@@ -66,12 +66,69 @@ builder.Services.AddAuthorization(options =>
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-    options.AddFixedWindowLimiter("login", limiter =>
+
+    options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
     {
-        limiter.PermitLimit = 5;
-        limiter.Window = TimeSpan.FromMinutes(1);
-        limiter.QueueLimit = 0;
+        var path = context.Request.Path.Value ?? string.Empty;
+
+        // Bypass static assets so a single Blazor page load does not consume the quota.
+        if (path.StartsWith("/_framework/", StringComparison.OrdinalIgnoreCase) ||
+            path.StartsWith("/_content/", StringComparison.OrdinalIgnoreCase) ||
+            path.StartsWith("/css/", StringComparison.OrdinalIgnoreCase) ||
+            path.StartsWith("/js/", StringComparison.OrdinalIgnoreCase) ||
+            path.StartsWith("/lib/", StringComparison.OrdinalIgnoreCase) ||
+            path.EndsWith(".css", StringComparison.OrdinalIgnoreCase) ||
+            path.EndsWith(".js", StringComparison.OrdinalIgnoreCase) ||
+            path.EndsWith(".png", StringComparison.OrdinalIgnoreCase) ||
+            path.EndsWith(".svg", StringComparison.OrdinalIgnoreCase) ||
+            path.EndsWith(".ico", StringComparison.OrdinalIgnoreCase) ||
+            path.EndsWith(".woff2", StringComparison.OrdinalIgnoreCase))
+        {
+            return RateLimitPartition.GetNoLimiter("static");
+        }
+
+        var clientIp = context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+
+        return RateLimitPartition.GetFixedWindowLimiter(clientIp, _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = 20,
+            Window = TimeSpan.FromSeconds(20),
+            QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+            QueueLimit = 0,
+            AutoReplenishment = true
+        });
     });
+
+    options.OnRejected = async (context, cancellationToken) =>
+    {
+        context.HttpContext.Response.StatusCode = StatusCodes.Status429TooManyRequests;
+
+        double retryAfterSeconds = 20;
+        if (context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter))
+        {
+            retryAfterSeconds = Math.Ceiling(retryAfter.TotalSeconds);
+            if (retryAfterSeconds < 1)
+            {
+                retryAfterSeconds = 20;
+            }
+        }
+
+        context.HttpContext.Response.Headers.RetryAfter = retryAfterSeconds.ToString("0", CultureInfo.InvariantCulture);
+        context.HttpContext.Response.ContentType = "text/plain; charset=utf-8";
+
+        var clientIp = context.HttpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+        var logger = context.HttpContext.RequestServices
+            .GetRequiredService<ILoggerFactory>()
+            .CreateLogger("RateLimiting");
+        logger.LogWarning("Rate limit exceeded for IP {ClientIp} on {Method} {Path}",
+            clientIp,
+            context.HttpContext.Request.Method,
+            context.HttpContext.Request.Path);
+
+        await context.HttpContext.Response.WriteAsync(
+            "Too many requests from your IP address. Please wait 20 seconds before trying again.",
+            cancellationToken);
+    };
 });
 builder.Services.AddCascadingAuthenticationState();
 
@@ -139,13 +196,13 @@ if (!app.Environment.IsDevelopment())
 }
 
 app.UseForwardedHeaders();
+app.UseRateLimiter();
 app.UseHttpsRedirection();
 
 app.UseStaticFiles();
 app.UseRequestLocalization();
 app.UseAuthentication();
 app.UseAuthorization();
-app.UseRateLimiter();
 app.UseAntiforgery();
 
 app.MapRazorComponents<App>()
@@ -181,7 +238,7 @@ app.MapPost("/account/login", async (
 
     await SignInAsync(context, user);
     return Results.Redirect("/dashboard");
-}).AllowAnonymous().RequireRateLimiting("login");
+}).AllowAnonymous();
 
 app.MapPost("/account/register", async (
     HttpContext context,
