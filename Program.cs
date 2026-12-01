@@ -148,6 +148,8 @@ builder.Services.AddScoped<ICrmService, CrmService>();
 builder.Services.AddScoped<StoreCartService>();
 builder.Services.AddMemoryCache();
 builder.Services.AddScoped<IOtpService, OtpService>();
+builder.Services.AddSingleton<DailyDatabaseResetService>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<DailyDatabaseResetService>());
 
 if (builder.Environment.IsProduction())
 {
@@ -408,6 +410,14 @@ app.MapGet("/api/export/sales-records.csv", async (HttpContext context, Applicat
         rows,
         context.RequestAborted);
 }).RequireAuthorization();
+
+app.MapPost("/api/admin/reset-demo-db", async (
+    DailyDatabaseResetService resetService,
+    CancellationToken cancellationToken) =>
+{
+    await resetService.ResetDatabaseAsync(cancellationToken);
+    return Results.Ok(new { message = "Demo database reset completed." });
+}).RequireAuthorization("AdminOnly");
 
 static async Task WriteCsvAsync(
     HttpContext context,

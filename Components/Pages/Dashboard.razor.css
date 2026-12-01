@@ -1,5 +1,5 @@
 .dashboard-tasks-scroll {
-    max-height: 20rem;
+    max-height: 30rem;
     overflow-y: auto;
     scrollbar-width: auto;
     scrollbar-color: #343a40 #e9ecef;

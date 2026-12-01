@@ -40,7 +40,7 @@
             <button type="button" class="btn-close" aria-label="Close form" @onclick="CancelForm"></button>
         </div>
         <div class="card-body">
-            <EditForm Model="dealForm" OnValidSubmit="SaveDealAsync" @onkeydown="@CheckKey">
+            <EditForm Model="dealForm" OnValidSubmit="SaveDealAsync">
                 <DataAnnotationsValidator />
                 <ValidationSummary class="text-danger small" />
 
@@ -206,8 +206,7 @@
                     </div>
 
                     <div class="d-flex gap-2 mt-4">
-                        <button class="btn btn-primary btn-sm" type="submit"
-                                @onclick="() => allowSubmit = true">@(editingDealId.HasValue ? "Save changes" : "Create deal")</button>
+                        <button class="btn btn-primary btn-sm" type="submit">@(editingDealId.HasValue ? "Save changes" : "Create deal")</button>
                         <button class="btn btn-outline-secondary btn-sm" type="button" @onclick="CancelForm">Cancel</button>
                     </div>
                 </EditForm>
@@ -282,7 +281,7 @@
     else if (boardView)
     {
         <div class="pipeline-board d-flex flex-row flex-nowrap gap-3 overflow-x-auto pb-3 align-items-stretch"
-             style="max-height: 70vh; transform: rotateX(180deg);">
+             style="max-height: 75vh; transform: rotateX(180deg);">
             @foreach (var stage in VisibleStages)
             {
                 var stageDeals = DealsForStage(stage);
@@ -294,7 +293,7 @@
                         </div>
                         <div class="small text-muted mt-1">@FormatMoney(StageTotal(stage))</div>
                     </div>
-                    <div class="card-body p-2 overflow-y-auto">
+                    <div class="card-body p-2 overflow-y-auto" style="height: 75vh;">
                         @if (stageDeals.Count == 0)
                         {
                             <div class="text-center text-muted small py-4">No deals</div>
@@ -472,15 +471,6 @@ else
         }
 
 @code {
-    private bool allowSubmit = false;
-
-    private void CheckKey(KeyboardEventArgs e)
-    {
-        if (e.Key == "Enter")
-        {
-            allowSubmit = false;
-        }
-    }
     private static readonly DealStage[] Stages = Enum.GetValues<DealStage>();
     private static readonly DealStage[] ActiveStages = Stages
         .Where(stage => stage is not (DealStage.ClosedWon or DealStage.ClosedLost))

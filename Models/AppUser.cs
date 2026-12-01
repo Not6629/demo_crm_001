@@ -27,7 +27,7 @@ public sealed class AppUser
     /// <summary>
     /// Determines whether the account can administer other users.
     /// </summary>
-    public UserRole Role { get; set; } = UserRole.SalesRep;
+    public UserRole Role { get; set; } = UserRole.Admin;
 
     /// <summary>
     /// Optional job title shown on the user's profile.
